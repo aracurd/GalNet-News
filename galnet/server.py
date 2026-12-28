@@ -20,12 +20,12 @@ if __package__:
     from . import editor_cli, editor as front_editor
     from .newsroom import Newsroom, valid, HOURS, DEFAULT_HOURS, FACTIONS, ARTICLE_LIMIT
     from .history import SaveHistory, ui_reload
-    from . import rewrite, incidents, intel, combat, frontpage, collection, risk, invasions, strategy, livemap, icons
+    from . import rewrite, incidents, intel, combat, frontpage, collection, risk, invasions, strategy, livemap, icons, fleet, stations
 else:
     import editor_cli, editor as front_editor
     from newsroom import Newsroom, valid, HOURS, DEFAULT_HOURS, FACTIONS, ARTICLE_LIMIT
     from history import SaveHistory, ui_reload
-    import rewrite, incidents, intel, combat, frontpage, collection, risk, invasions, strategy, livemap, icons
+    import rewrite, incidents, intel, combat, frontpage, collection, risk, invasions, strategy, livemap, icons, fleet, stations
 
 ROOT = Path(__file__).resolve().parent
 
@@ -67,6 +67,8 @@ FILES = {"/": ("index.html", "text/html"), "/app.mjs": ("app.mjs", "text/javascr
          "/profile.mjs": ("profile.mjs", "text/javascript"), "/trend.mjs": ("trend.mjs", "text/javascript"),
          "/galaxy.mjs": ("galaxy.mjs", "text/javascript"),
          "/map": ("map.html", "text/html"), "/map.mjs": ("map.mjs", "text/javascript"), "/map.css": ("map.css", "text/css"),
+         "/fleet": ("fleet.html", "text/html"), "/fleet.mjs": ("fleet.mjs", "text/javascript"), "/alarm.mjs": ("alarm.mjs", "text/javascript"),
+         "/earnings.mjs": ("earnings.mjs", "text/javascript"), "/station.mjs": ("station.mjs", "text/javascript"), "/station.css": ("station.css", "text/css"), "/fleet.css": ("fleet.css", "text/css"),
          "/atlas.mjs": ("atlas.mjs", "text/javascript"), "/atlas.json": ("atlas.json", "application/json"),
          "/icons.mjs": ("icons.mjs", "text/javascript"), "/iconnames.json": ("iconnames.json", "application/json"),
          "/galnet-news.svg": ("galnet-news.svg", "image/svg+xml"), "/galnet-map.svg": ("galnet-map.svg", "image/svg+xml"),
@@ -185,6 +187,8 @@ class Companion(ThreadingHTTPServer):
         # Only the pages that show the strategy figures need them, so skip the work until one is open.
         self.last_page, self.planned, self.strategies = float("-inf"), threading.Event(), strategy.Board()
         self.last_market = float("-inf")
+        # The fleet page needs the stations but no news, so it does not wake the rest.
+        self.last_fleet, self.stations, self.station_key, self.earnings = float("-inf"), b"null", None, stations.Board()
         self.next_warning = 0
         self.timings, self.next_report = {}, time.monotonic() + 60
         super().__init__(address, Handler)
@@ -304,6 +308,15 @@ class Companion(ThreadingHTTPServer):
         self.loading = None
         self.desk.observe(frame, now, resumed=resumed, samples=collect(frame, current))
 
+    def read_stations(self, current):
+        readings = self.desk.collector.stations
+        key = self.desk.run, readings.version, current["time"] // 60
+        if key != self.station_key:
+            sources = list(collection.sources(self.desk.db, self.desk.run, current["time"]))
+            profit = self.earnings.read(self.desk.db, sources, (stations.RECENT,))[stations.RECENT]
+            self.stations = stations.page(readings, profit) if readings.run == self.desk.run else b"null"
+            self.station_key = key
+
     def service_actions(self):
         check_game(self.game_handle)
         if time.monotonic() < self.next_sample:
@@ -325,6 +338,9 @@ class Companion(ThreadingHTTPServer):
             stale = bool(self.loading) or abs(now * 1000 - current["published"]) >= 10000
             if self.history and not stale and not self.loading:
                 self.history.poll(self.desk)
+            if time.monotonic() - self.last_fleet <= IDLE:
+                with self.timed("stations"):
+                    self.read_stations(current)
             if time.monotonic() - self.last_read > IDLE:
                 self.refreshed.clear()
                 return
@@ -385,8 +401,10 @@ class Handler(BaseHTTPRequestHandler):
     def permitted(self):
         """The link must name this PC or the address it was reached at. A website that points its own name here
         gets nothing. Neither does the internet, even when a router forwards the port."""
-        hosts = ["127.0.0.1", "localhost"]
-        if self.server.lan and not ipaddress.ip_address(self.client_address[0]).is_global:
+        client = ipaddress.ip_address(self.client_address[0])
+        # Any program can claim to ask for localhost. Only one on this PC can mean it.
+        hosts = ["127.0.0.1", "localhost"] if client.is_loopback else []
+        if self.server.lan and not client.is_global:
             hosts.append(self.connection.getsockname()[0])
         return self.headers.get("Host") in [f"{host}:{self.server.server_port}" for host in hosts]
 
@@ -403,6 +421,11 @@ class Handler(BaseHTTPRequestHandler):
             mime = "application/json"
         elif self.path == "/map/live":
             body, mime = livemap.body() if self.server.live else b"null", "application/json"
+        elif self.path == "/fleet/live":
+            body, mime = fleet.body() if self.server.live else b"null", "application/json"
+        elif self.path == "/fleet/stations":
+            self.server.last_fleet = time.monotonic()
+            body, mime = self.server.stations, "application/json"
         elif self.path in MAPS:
             ready = self.server.wake()
             with self.server.timed("map response"):
@@ -411,6 +434,8 @@ class Handler(BaseHTTPRequestHandler):
                 news = None if self.server.loading else livemap.overlay(publication, live, MAPS[self.path])
                 body, mime = json.dumps(dict(live=live, news=news), ensure_ascii=False).encode(), "application/json"
         elif self.path in ("/icons.png", "/icons.json") and (sheet := icons.sheet()):
+            body, mime = sheet[self.path.endswith("json")], "application/json" if self.path.endswith("json") else "image/png"
+        elif self.path in ("/orders.png", "/orders.json") and (sheet := icons.orders()):
             body, mime = sheet[self.path.endswith("json")], "application/json" if self.path.endswith("json") else "image/png"
         elif self.path in FILES:
             name, mime = FILES[self.path]

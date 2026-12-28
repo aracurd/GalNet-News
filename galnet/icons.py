@@ -14,13 +14,16 @@ from pathlib import Path
 
 CONFIG = Path(__file__).resolve().parent.parent / "config.json"
 FOLDER = b"assets/textures/ui/"
+ORDERS = re.compile(rb"assets/textures/ui/order/(order_\w+)()\.(?:gz|dds)", re.I)
+NAMES = b"libraries/icons.xml"
 WANTED = re.compile(rb"assets/textures/ui/(?:map_objects/(mapob_\w+)|shipicon/(ship_\w+))\.(?:gz|dds)", re.I)
 SIDE = 128  # Every map icon is 128 pixels square.
+SMALL = 32  # Order icons.
 LIMIT = 1 << 20
-_lock, _sheet = threading.Lock(), None
+_lock, _sheet, _orders = threading.Lock(), None, None
 
 
-def entries(game):
+def entries(game, wanted=WANTED):
     """Find each icon in the game's catalogs. A .cat line is "path size time md5" and the .dat
     holds the contents in the same order. Later catalogs replace earlier files."""
     found = {}
@@ -31,17 +34,17 @@ def entries(game):
         offset = 0
         for line in listing.splitlines():
             name, size, _, _ = line.rsplit(b" ", 3)
-            match = WANTED.fullmatch(name)
+            match = wanted.fullmatch(name)
             if match:
                 found[(match[1] or match[2]).decode().lower()] = catalog.with_suffix(".dat"), offset, int(size)
             offset += int(size)
     return found
 
 
-def dxt5(data):
+def dxt5(data, side=SIDE):
     """Gray and alpha of a block-compressed texture. The icons have no color of their own."""
-    out = bytearray(SIDE * SIDE * 2)
-    for block in range(SIDE * SIDE // 16):
+    out = bytearray(side * side * 2)
+    for block in range(side * side // 16):
         a0, a1, alphas, c0, c1, colors = struct.unpack_from("<BB6sHHI", data, block * 16)
         alphas = int.from_bytes(alphas, "little")
         if a0 > a1:
@@ -51,25 +54,25 @@ def dxt5(data):
         # Green has the most bits, so it is the best single reading of a gray.
         g0, g1 = ((c >> 5 & 63) * 255 // 63 for c in (c0, c1))
         gray = [g0, g1, (2 * g0 + g1) // 3, (g0 + 2 * g1) // 3]
-        start = (block // (SIDE // 4) * 4 * SIDE + block % (SIDE // 4) * 4) * 2
+        start = (block // (side // 4) * 4 * side + block % (side // 4) * 4) * 2
         for i in range(16):
-            at = start + (i // 4 * SIDE + i % 4) * 2
+            at = start + (i // 4 * side + i % 4) * 2
             out[at], out[at + 1] = gray[colors >> 2 * i & 3], alpha[alphas >> 3 * i & 7]
     return bytes(out)
 
 
-def decode(raw):
+def decode(raw, side=SIDE):
     if raw[:2] == b"\x1f\x8b":
         raw = gzip.decompress(raw)
     height, width = struct.unpack_from("<II", raw, 12)
     bits, red, green, blue, alpha = struct.unpack_from("<5I", raw, 88)
-    if raw[:4] != b"DDS " or (width, height) != (SIDE, SIDE):
+    if raw[:4] != b"DDS " or (width, height) != (side, side):
         raise ValueError("unexpected texture")
     if raw[84:88] == b"DXT5":
-        return dxt5(raw[128:])
+        return dxt5(raw[128:], side)
     if (bits, red, green, blue, alpha) != (32, 0xFF0000, 0xFF00, 0xFF, 0xFF000000):
         raise ValueError("unexpected pixel format")
-    out, pixels = bytearray(SIDE * SIDE * 2), raw[128:128 + SIDE * SIDE * 4]
+    out, pixels = bytearray(side * side * 2), raw[128:128 + side * side * 4]
     out[::2], out[1::2] = pixels[1::4], pixels[3::4]
     return bytes(out)
 
@@ -82,25 +85,69 @@ def png(width, height, rows):
             + chunk(b"IDAT", zlib.compress(data, 6)) + chunk(b"IEND", b""))
 
 
-def build(game, columns=12):
+def build(game, columns=12, wanted=WANTED, side=SIDE, read=decode):
     icons = {}
-    for name, (archive, offset, size) in sorted(entries(game).items()):
+    for name, (archive, offset, size) in sorted(entries(game, wanted).items()):
         try:
             with archive.open("rb") as file:
                 file.seek(offset)
-                icons[name] = decode(file.read(min(size, LIMIT)))
+                icons[name] = read(file.read(min(size, LIMIT)))
         except (OSError, EOFError, ValueError, IndexError, struct.error, zlib.error):
             pass  # One odd texture must not hide the others.
     if not icons:
-        raise ValueError("no map icons in this game folder")
-    stride, blank, rows = SIDE * 2, bytes(SIDE * 2), []
+        raise ValueError("no icons in this game folder")
+    stride, blank, rows = side * 2, bytes(side * 2), []
     pixels = list(icons.values())
     for first in range(0, len(pixels), columns):
         line = pixels[first:first + columns]
-        for y in range(SIDE):
+        for y in range(side):
             rows.append(b"".join(p[y * stride:(y + 1) * stride] for p in line) + blank * (columns - len(line)))
-    index = {name: [i % columns * SIDE, i // columns * SIDE] for i, name in enumerate(icons)}
-    return png(columns * SIDE, len(rows), rows), json.dumps(dict(side=SIDE, icons=index)).encode()
+    index = {name: [i % columns * side, i // columns * side] for i, name in enumerate(icons)}
+    return png(columns * side, len(rows), rows), json.dumps(dict(side=side, icons=index)).encode()
+
+
+def order_names(game):
+    """Which picture each order icon shows. Mods list their own orders here and mostly reuse the game's pictures."""
+    names = {}
+    for folder in (Path(game), *sorted(Path(game).glob("extensions/*"))):
+        texts = []
+        for catalog in sorted(folder.glob("*.cat")):
+            try:
+                listing = catalog.read_bytes()
+                if NAMES not in listing.lower():
+                    continue
+                offset = 0
+                for line in listing.splitlines():
+                    name, size, _, _ = line.rsplit(b" ", 3)
+                    if name.lower() == NAMES and int(size):
+                        with catalog.with_suffix(".dat").open("rb") as file:
+                            file.seek(offset)
+                            texts.append(file.read(int(size)))
+                    offset += int(size)
+            except (OSError, ValueError):
+                pass  # One odd mod must not hide the others.
+        try:
+            texts.append((folder / NAMES.decode()).read_bytes())
+        except OSError:
+            pass
+        for text in texts:
+            for name, picture in re.findall(rb'<icon\s+name="(order_\w+)"\s+texture="[^"]*?(\w+)(?:\.\w+)?"', text, re.I):
+                names[name.decode().lower()] = picture.decode().lower()
+    return names
+
+
+def stencil(raw):
+    """An order icon as the page masks a color with it: its black parts become clear."""
+    pixels = decode(raw, SMALL)
+    return bytes(v for gray, alpha in zip(pixels[::2], pixels[1::2]) for v in (255, gray * alpha // 255))
+
+
+def build_orders(game):
+    """The pictures of X4's orders. Their index also has every other name for the same picture."""
+    picture, index = build(game, wanted=ORDERS, side=SMALL, read=stencil)
+    index = json.loads(index)
+    index["icons"] |= {name: index["icons"][shown] for name, shown in order_names(game).items() if shown in index["icons"]}
+    return picture, json.dumps(index).encode()
 
 
 def game_folder():
@@ -123,3 +170,15 @@ def sheet():
             except (OSError, ValueError, KeyError, TypeError):
                 _sheet = ()
         return _sheet or None
+
+
+def orders():
+    """The same for the orders of ships. Read once, on the first visit to the fleet page."""
+    global _orders
+    with _lock:
+        if _orders is None:
+            try:
+                _orders = build_orders(game_folder())
+            except (OSError, ValueError, KeyError, TypeError):
+                _orders = ()
+        return _orders or None

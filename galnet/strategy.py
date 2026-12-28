@@ -4,10 +4,10 @@ Everything here comes from records that already follow loaded saves, so it needs
 from collections import defaultdict
 
 if __package__:
-    from . import collection, economy, gamedata, industry, invasions, war
+    from . import collection, economy, gamedata, industry, invasions, stations, war
     from .combat import UNKNOWN
 else:
-    import collection, economy, gamedata, industry, invasions, war
+    import collection, economy, gamedata, industry, invasions, stations, war
     from combat import UNKNOWN
 
 HOUR = 3600
@@ -25,6 +25,7 @@ MIN_NEED = 100_000
 PARTS = {"strength": ("fleet", "fleetTrend"), "wars": ("wars",), "territory": ("changes",),
          "economies": ("gaps", "gapsByOwner", "resources", "factories", "market"),
          "supply": ("needs", "shortTrend", "resources", "factories", "market"), "balance": ("market",),
+         "profit": ("profit",),
          "profile": ("wars", "changes", "fleetTrend", "shortTrend"), "factions": ()}
 
 
@@ -233,6 +234,7 @@ class Board:
         self.key, self.fleet, self.past, self.last, self.counts = None, None, {}, None, {}
         self.industry = industry.Industry()
         self.sales_key, self.sales = None, {}
+        self.profits = stations.Board()
         self.factory_key = self.factory_reading = None
 
     def _census(self, db, run, end, ranges, stamp, parents):
@@ -343,7 +345,7 @@ class Board:
         for owner in desk.owners.values():
             if owner not in war.NOBODY:
                 held[owner] += 1
-        found = {}
+        found, earned = {}, self.profits.read(db, sources, ranges)
         for hours in ranges:
             begin = end - hours * HOUR
             since = max(begin, launched, logged) if launched is not None and logged is not None else None
@@ -376,6 +378,7 @@ class Board:
                      for e in shortages if e["credits"] >= MIN_NEED]
             personal = risks[hours].get("personal") or {}
             market_data = dict(stock=stock, sales=self.sales[hours]) if market else None
+            result["profit"] = dict(earned[hours], names=desk.collector.stations.names)
             result.update(powers=dict(powers), needs=needs, gaps=gaps, gapsByOwner=by_owner, rated=danger["ready"], market=market_data,
                           resources=resources[hours], factories=factories if factories and factories["run"] == run else None,
                           foes=personal.get("foes") or {}, standings=personal.get("stamp"),
