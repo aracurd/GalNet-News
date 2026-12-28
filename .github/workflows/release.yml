@@ -1,0 +1,92 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Pre-release
+        type: boolean
+        default: false
+  # A pull request builds and tests the same packages, but publishes nothing.
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          architecture: x64
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # The mod's version with this fork's next number, such as 1.16-fleet.1.
+      - id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch && $GITHUB_REF != refs/heads/main ]]; then
+            echo "::error::Releases can only be published from main"; exit 1
+          fi
+          number=$(sed -nE 's/.*<content [^>]*version="([0-9]+)".*/\1/p' mods/galnet_bridge/content.xml)
+          [[ $number ]] || { echo "::error::No version in content.xml"; exit 1; }
+          base=$((number / 100)).$(printf %02d $((number % 100)))
+          last=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$base-fleet." --jq '.[].ref' | sed 's/.*\.//' | sort -n | tail -1)
+          echo "suffix=-fleet.$((${last:-0} + 1))" >> "$GITHUB_OUTPUT"
+          echo "version=$base-fleet.$((${last:-0} + 1))" >> "$GITHUB_OUTPUT"
+      - name: Build, test and pack
+        shell: pwsh
+        env:
+          SUFFIX: ${{ steps.version.outputs.suffix }}
+        run: ./tools/Build-Release.ps1 -Suffix $env:SUFFIX
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            build/release/*.zip
+            build/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  # Separate job so that no build code runs with write access.
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          (cd dist && sha256sum --check <(tr -d '\r' < SHA256SUMS.txt))
+          if [[ $PRERELEASE == true ]]; then
+            flags=(--prerelease --latest=false)
+          else
+            flags=(--latest)
+          fi
+          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "GalNet News $VERSION" --generate-notes "${flags[@]}" \
+            --notes "Fork of [GalNet News](https://github.com/EnderSyth/GalNet-News) with a Fleet page and station pages. Extract both ZIP files into the \`extensions\` folder. [How to install](https://github.com/$GITHUB_REPOSITORY#install)"
