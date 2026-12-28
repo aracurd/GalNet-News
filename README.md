@@ -44,6 +44,20 @@ These screenshots show GalNet News 1.16 replaying recorded game data. Select any
 | [![Galaxy map with faction colors, report markers and Argon Prime selected](design/screenshots/galaxy.png)](design/screenshots/galaxy.png) | [![Argon Prime with visible ships, seven known stations, gates and a highway](design/screenshots/sector.png)](design/screenshots/sector.png) |
 | Find a sector, check who holds it and open its reports. | Zoom into Argon Prime to see the ships and stations your sensors picked up. |
 
+### Your fleets and stations
+
+**Fleet** follows your own ships and stations live. If one of your fleets comes under attack, the page selects it, and the other pages show a warning. These screenshots come from a running game.
+
+| Fleet health | Station production |
+| --- | --- |
+| [![Fleet 1 with two groups, shield and hull bars and order icons. Three of its five ships are damaged](design/screenshots/fleet.png)](design/screenshots/fleet.png) | [![Fate Refined Goods Complex I with its wares, stock levels and running production lines](design/screenshots/station.png)](design/screenshots/station.png) |
+| Find damaged ships and see what each one is doing. Select a group to collapse it. | Follow wares from resources to products and see what holds a line up. |
+| **Station ships** | **Station construction** |
+| [![Seven miners and two traders that work for Bright Promise Refined Goods Complex III](design/screenshots/station-ships.png)](design/screenshots/station-ships.png) | [![Hatikvah’s Choice I Scrap Processing Factory I waiting for Claytronics and Hull Parts, with 23 of 32 modules built](design/screenshots/station-build.png)](design/screenshots/station-build.png) |
+| Check the miners and traders that work for a station. | See which modules are planned and which resources the current one still needs. |
+
+The 1.16 download does not include the Fleet page. [Build this version from source](#build-from-source) to use it.
+
 ## Requirements
 
 | | |
@@ -109,6 +123,8 @@ DLCs are optional.
 ## Phone and tablet
 
 Turn on **Phone and tablet access** for GalNet News under **Settings > Extensions**, then restart X4. Windows asks whether `GalNet.exe` may use your network. Allow private networks only. GalNet News shows the address for your phone under your situation, below the map. It is off by default, and you should leave it off on networks that you share with strangers. [More about this](galnet/README.md#phones-and-tablets)
+
+On an Android tablet, [GalNet Tablet](https://github.com/aracurd/galnet-tablet) shows the page full screen and reconnects when the game starts. You can download it from its [releases](https://github.com/aracurd/galnet-tablet/releases).
 
 ## Update
 
