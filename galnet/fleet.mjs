@@ -1,7 +1,10 @@
 // The player's stations, fleets and ships with their health and current action. Read-only.
+import {TABS, building, rate, stationPage, status} from './station.mjs'
+
 const GROUPS = ['No group', 'Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa']
 const LOW = 75, CRITICAL = 35  // Hull percent.
 const ATTACK = 15  // Seconds in game time for which a hit counts as an attack in progress.
+const CALM = 60  // Seconds without a hit that end an attack, so a pause in a fight does not raise a new alarm.
 
 export const tone = hull => hull < CRITICAL ? 'bad' : hull < LOW ? 'low' : ''
 export const attacked = item => item.hit != null && item.hit <= ATTACK
@@ -23,6 +26,20 @@ export function signs(item) {
   return list
 }
 
+export const label = e => e.ships.length && e.head.fleet || e.head.name
+
+/** Entries under attack, fleets first. `fresh` has those whose attack is new to `known`, a set of ids that this keeps up to date. */
+export function raids(items, known) {
+  const entries = arrange(items).sections.flatMap(([, list]) => list), all = e => [e.head, ...e.ships]
+  const rank = e => e.head.size === 'station' ? 2 : e.ships.length ? 0 : 1
+  const now = entries.filter(e => all(e).some(attacked)).sort((a, b) => rank(a) - rank(b))
+  const fresh = now.filter(e => !known.has(e.head.id))
+  const recent = new Set(entries.filter(e => all(e).some(i => i.hit != null && i.hit <= CALM)).map(e => e.head.id))
+  for (const id of known) if (!recent.has(id)) known.delete(id)
+  for (const e of now) known.add(e.head.id)
+  return {now, fresh}
+}
+
 // Each entry of the list has the object at its head and every ship below it, however deep.
 export function arrange(items) {
   const byId = new Map(items.map(i => [i.id, i])), below = new Map()
@@ -32,7 +49,6 @@ export function arrange(items) {
     below.get(item.leader).push(item)
   }
   const everyone = (id, seen = new Set([id])) => (below.get(id) ?? []).flatMap(i => seen.has(i.id) ? [] : (seen.add(i.id), [i, ...everyone(i.id, seen)]))
-  const label = e => e.ships.length && e.head.fleet || e.head.name
   const entries = items.filter(i => i.size === 'station' || !byId.has(i.leader))
     .map(head => ({head, ships: everyone(head.id)}))
     .sort((a, b) => label(a).localeCompare(label(b), 'en', {numeric: true}) || a.head.id.localeCompare(b.head.id))
@@ -105,7 +121,16 @@ function start() {
   Promise.all([fetch('/orders.json').then(answer => answer.json()), picture.decode()])
     .then(([index]) => { art = {...index, width: picture.naturalWidth}; draw() }, () => { /* Without the game's artwork the words stay. */ })
   const KEY = 'galnet.fleet.closed'
-  let closed = new Set(), picked = null, frame = null, held = false, failures = 0
+  const known = new Set()
+  let closed = new Set(), picked = null, frame = null, sites = null, held = false, failures = 0, polls = 0
+  // What the reader chose on the open station. Another station starts at its overview.
+  let tab = TABS[0], view = {}, shown = ''
+  const open = id => {
+    picked = id
+    tab = TABS[0]
+    view = {}
+    $('ships').scrollTop = $('body').scrollTop = 0
+  }
   try { closed = new Set(JSON.parse(localStorage.getItem(KEY)) ?? []) } catch { /* Storage can be off. */ }
 
   const act = (key, node, click) => {
@@ -128,10 +153,44 @@ function start() {
     node.setAttribute('aria-label', text)
     return node
   }
+  const page = stationPage({el, act})
   function shipRow(ship) {
     return el('div', 'ship', icon(ship),
       el('div', 'name ' + tone(ship.hull), title(ship), attacked(ship) ? el('small', 'bad', 'Under attack') : null), orders(ship),
       el('div', '', bar('Shield', ship.shield, 'var(--shield)'), bar('Hull', ship.hull, hullColor(ship.hull))))
+  }
+  function siteRow({head, ships: crew}, reading) {
+    const all = [head, ...crew], hurt = crew.filter(i => i.hull < LOW).length, small = (cls, text) => el('small', cls, text)
+    return el('button', 'item site ' + (all.some(attacked) ? 'bad' : tone(head.hull)), icon(head),
+      el('span', 'name', title(head), all.some(attacked) ? small('bad', 'Under attack') : null, head.hull < LOW ? small(tone(head.hull), 'Hull ' + head.hull + '%') : null,
+        hurt ? small('low', hurt === 1 ? '1 ship damaged' : hurt + ' ships damaged') : null, status(reading).map(([cls, text]) => small(cls, text))),
+      el('span', 'side', el('span', 'gain', reading.profit.rate == null ? '' : rate(reading.profit.rate)), el('span', 'muted', head.sector + ' · ' + (crew.length ? ships(crew.length) : 'No ships'))))
+  }
+  // Rebuilds the open tab only when it would look different, so that scrolling and taps survive the polls.
+  function drawTab(entry, reading) {
+    const {time, ...content} = reading ?? {}, now = JSON.stringify([entry.head.id, tab, view, content, entry.ships.length, sites?.covered, innerWidth])
+    if (now === shown) return
+    shown = now
+    const result = !reading ? {nodes: [el('p', 'muted', 'Waiting for the first reading of this station. It takes up to half a minute of game time.')]}
+      : tab === 'Overview' ? page.overview(reading, view, entry.ships.length) : {nodes: tab === 'Profit' ? page.profit(reading, sites) : page.build(reading, view)}
+    $('body').replaceChildren(...result.nodes)
+    result.connect?.()
+  }
+  function drawTabs(entry, reading) {
+    const site = entry.head.size === 'station', b = reading && building(reading)
+    $('tabs').hidden = !site
+    $('body').hidden = !site || tab === 'Ships'
+    $('ships').hidden = site && tab !== 'Ships'
+    if (!site) return
+    $('tabs').replaceChildren(...TABS.map(name => {
+      const node = act('t' + name, el('button', '', name, name === 'Build' && b ? el('em', '', b.built + ' of ' + b.total) : null), () => {
+        tab = name
+        $('body').scrollTop = $('body').scrollLeft = 0
+      })
+      if (name === tab) node.setAttribute('aria-current', 'page')
+      return node
+    }))
+    if (tab !== 'Ships') drawTab(entry, reading)
   }
   // The groups under one leader, and below each ship the groups that it leads in turn.
   function groups(leader, below, path = new Set()) {
@@ -163,13 +222,13 @@ function start() {
     if (entry.head.id !== picked) $('main').classList.remove('open')
     $('list').replaceChildren(...sections.flatMap(([name, list]) => [el('h3', '', name), ...list.map(e => {
       const {head} = e, station = head.size === 'station', all = [head, ...e.ships], fleet = !station && e.ships.length
-      const node = act('i' + head.id, el('button', 'item ' + (all.some(attacked) ? 'bad' : tone(worst(all))), icon(head),
+      const reading = station && sites?.stations[head.id]
+      const node = act('i' + head.id, reading ? siteRow(e, reading) : el('button', 'item ' + (all.some(attacked) ? 'bad' : tone(worst(all))), icon(head),
         el('span', 'name', fleet && head.fleet ? el('small', '', head.fleet) : null, title(head)), orders(head),
         el('span', 'side', el('span', '', head.sector), station && !e.ships.length && !attacked(head) && head.hull >= LOW ? el('span', 'muted', 'No ships') : state(station && e.ships.length && !attacked(head) && head.hull >= LOW ? e.ships : all)),
         duo(station ? e.ships : all)), () => {
-        picked = head.id
+        open(head.id)
         $('main').classList.add('open')
-        $('ships').scrollTop = 0
       })
       node.setAttribute('aria-pressed', e === entry)
       return node
@@ -177,16 +236,17 @@ function start() {
     const {head} = entry, station = head.size === 'station', counted = station ? entry.ships : [head, ...entry.ships]
     const figure = (value, label) => el('div', '', el('strong', '', value), el('span', 'muted', label))
     const percent = (list, key) => { const v = average(list, key); return v == null ? '–' : v + '%' }
-    const named = !station && entry.ships.length && head.fleet
+    const named = !station && entry.ships.length && head.fleet, reading = station && sites?.stations[head.id] || null
     $('top').replaceChildren(
       act('back', Object.assign(el('button', '', '‹ All property'), {id: 'back'}), () => $('main').classList.remove('open')),
       el('h2', '', named ? head.fleet : title(head)),
       el('p', 'muted', (named ? 'Led by ' + title(head) + ', ' : '') + head.sector),
-      counted.length > 1 ? el('div', 'sum', figure(percent(counted, 'shield'), 'Average shield'), figure(percent(counted, 'hull'), 'Average hull'),
+      reading ? page.summary(reading, entry.ships.length, frame.time - reading.time) : counted.length > 1 ? el('div', 'sum', figure(percent(counted, 'shield'), 'Average shield'), figure(percent(counted, 'hull'), 'Average hull'),
         figure(counted.filter(i => i.hull < 100).length + ' of ' + counted.length, 'Ships below full hull')) : '')
     $('ships').replaceChildren(shipRow(head), ...groups(head, below),
       ...(station && !entry.ships.length ? [el('p', 'empty', 'No ships are assigned to this station.')] : []),
       ...(frame.fleet.truncated ? [el('p', 'empty', 'You own more ships than one reading can hold. Some are missing.')] : []))
+    drawTabs(entry, reading)
     if (focus) document.querySelector('[data-key="' + CSS.escape(focus) + '"]')?.focus({preventScroll: true})
   }
   // A redraw between press and release would swallow the tap.
@@ -200,6 +260,15 @@ function start() {
         if (!answer.ok) throw new Error(answer.status)
         frame = await answer.json()
         failures = 0
+        // A station is read every 15 seconds, so asking less often loses nothing.
+        if (!sites || polls++ % 3 === 0) sites = await fetch('/fleet/stations', {cache: 'no-store', signal: AbortSignal.timeout(8000)}).then(reply => reply.json()).catch(() => sites)
+        // A new attack opens its fleet. Another choice during the fight stays.
+        const [raid] = raids(frame?.fleet?.items ?? [], known).fresh
+        if (raid && raid.head.id !== picked) {
+          open(raid.head.id)
+          if (raid.head.size === 'station') tab = 'Ships'
+        }
+        if (raid) $('main').classList.add('open')
       } catch {
         failures++
       }
@@ -208,6 +277,9 @@ function start() {
     setTimeout(poll, 2000)
   }
   addEventListener('visibilitychange', () => { if (!document.hidden) draw() })
+  addEventListener('resize', draw)
+  document.fonts.ready.then(() => { shown = ''; draw() })
   poll()
 }
-if (globalThis.document) start()
+// Other pages use only the functions above.
+if (globalThis.document?.getElementById('ships')) start()

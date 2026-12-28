@@ -463,3 +463,11 @@ div.bar span.outline{background:transparent;border-width:2px}
   .top{height:3rem}
   .top h1 img{width:6rem}
 }
+
+/* The warning about the player's ships, above every view. */
+#alarm{position:fixed;z-index:30;left:50%;bottom:1.25rem;transform:translateX(-50%);display:flex;width:max-content;max-width:calc(100% - 2rem);background:#3a1216;border:1px solid #ff6b5e;box-shadow:0 .5rem 2rem #000}
+#alarm a{min-width:0;padding:.75rem 1.1rem;color:#fff;text-decoration:none;overflow-wrap:anywhere}
+#alarm a:hover{background:#54191f}
+#alarm b{margin-right:.6rem;font-size:1.19rem}
+#alarm button{flex:none;width:3rem;text-align:center;font-size:1.3rem;border-left:1px solid #7d2f33}
+@media(max-width:900px){#alarm{bottom:calc(4.75rem + env(safe-area-inset-bottom))}}

@@ -36,7 +36,7 @@ def phrase(texts, value, target):
     text = texts.get(value, value)
     if "{}" not in text:
         return text
-    return text.format(target) if target else re.sub(r"( (to|at|with|in))? {}$", "", text)
+    return text.replace("{}", target) if target else re.sub(r"( (to|at|with|in))? {}$", "", text)
 
 
 def record(line):

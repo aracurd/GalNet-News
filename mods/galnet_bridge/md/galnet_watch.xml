@@ -72,14 +72,26 @@
               <conditions>
                 <event_trade_completed space="$MarketSector"/>
                 <check_value value="event.param.isorder and not event.param.iswareexchange and event.param.transferredamount gt 0"/>
-                <check_value value="event.param.buyer.exists and event.param.seller.exists and event.param.buyer.owner != event.param.seller.owner"/>
+                <check_value value="event.param.buyer.exists and event.param.seller.exists and (event.param.buyer.owner != event.param.seller.owner or event.param.buyer.owner == faction.player)"/>
                 <check_value value="event.param.ware and event.param.buyer.owner and event.param.seller.owner"/>
               </conditions>
               <actions>
                 <!-- Free or unpriced deliveries count separately. Use the actual
                      transferred amount, since the order's remaining amount is zero. -->
                 <set_value name="$Payment" exact="if event.param.buyfree or event.param.sellfree or not @event.param.unitprice then 0 else (event.param.transferredamount * event.param.unitprice) / 1Cr"/>
-                <raise_lua_event name="'galnet.observation'" param="'sale|%s|%s|%s|%s|%s'.[event.param.seller.owner.id, event.param.buyer.owner.id, $Payment, event.param.transferredamount, event.param.ware.id]"/>
+                <do_if value="event.param.buyer.owner != event.param.seller.owner">
+                  <raise_lua_event name="'galnet.observation'" param="'sale|%s|%s|%s|%s|%s'.[event.param.seller.owner.id, event.param.buyer.owner.id, $Payment, event.param.transferredamount, event.param.ware.id]"/>
+                </do_if>
+                <!-- For the player's own accounts, name the station behind each side. A ship counts for the
+                     station it works for, and a build storage for the station it belongs to. -->
+                <do_if value="event.param.buyer.owner == faction.player or event.param.seller.owner == faction.player">
+                  <set_value name="$Sites" exact="[]"/>
+                  <do_for_each name="$Party" in="[event.param.seller, event.param.buyer]">
+                    <set_value name="$Site" exact="if $Party.owner != faction.player then null else if $Party.isclass.station then $Party else if $Party.isclass.buildstorage then @$Party.base else if @$Party.toplevelcommander.isclass.station then $Party.toplevelcommander else if @$Party.commander.isclass.station then $Party.commander else null"/>
+                    <append_to_list name="$Sites" exact="if @$Site.exists then $Site.idcode else ''"/>
+                  </do_for_each>
+                  <raise_lua_event name="'galnet.observation'" param="'factory|trade|%s|%s|%s|%s|%s|%s|%s|%s|%s'.[$Sites.{1}, $Sites.{2}, event.param.seller.owner.id, event.param.buyer.owner.id, if event.param.buyer.isclass.buildstorage then 1 else 0, $Payment, event.param.transferredamount, event.param.ware.averageprice / 1Cr, event.param.ware.id]"/>
+                </do_if>
               </actions>
             </cue>
           </cues>

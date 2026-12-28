@@ -4,6 +4,7 @@ import {battlefields, change, danger, directory, economies, hazard, inOrder, mea
 import {ties} from './profile.mjs'
 import {balances, balanceScope, demand, difference, factories, makers, totals} from './industry.mjs'
 import {waiting} from './feed.mjs'
+import {top} from './earnings.mjs'
 import {testPage, withDocument} from './testpage.mjs'
 
 const M = 1e6
@@ -730,4 +731,21 @@ test('replacement bars keep a surplus apart from break-even', () => {
   assert.ok(more[0] > 0 && none[0] === 0)
   assert.ok(recovery(20).reduce((n, [size]) => n + size, 0) <= 1 + 1e-9)
   assert.deepEqual(recovery(null), [])
+})
+
+test('the profit page shows income, spending and each station', t => {
+  withDocument(t)
+  const account = {sales: 22.8 * M, purchases: 6.4 * M, building: 12.5 * M, profit: 16.4 * M, rate: 8.2 * M, sold: [['Hull Parts', 9.8 * M], ['Ore', M]], bought: [['Methane', 1.4 * M]]}
+  const profit = {...account, covered: 7200, begin: 0, step: 900, columns: Array.from({length: 8}, () => [2 * M, M]), names: {A: 'Alpha'},
+    sites: {A: {profit: 10 * M, rate: 5 * M}, B: {profit: -M}, '': {profit: 2 * M}, C: {profit: 0}}, ships: {count: 1, credits: 8.4 * M}, lost: {count: 0, credits: 0}}
+  const page = harness(pageState({layer: 'profit'})), draw = extra => page.panel.draw(frame(strategy('profit', {profit: {...profit, ...extra}})))
+  draw()
+  assert.match(page.read('pageSummary'), /\+8\.2M Cr\/h.*22\.8M Cr sold and 6\.4M Cr bought in the last 2 hours/)
+  assert.match(page.read('pageList'), /every 15 minutes.*Station building 12\.5M Cr.*1 ship, 8\.4M Cr.*Ships lost None/)
+  assert.match(page.details(), /Cr\/h Alpha 5M.*Ships without a station 2M.*B −1M.*Hull Parts 9\.8M.*Methane 1\.4M/)
+  draw({covered: 300, rate: null})
+  assert.match(page.read('pageSummary'), /Measuring your profit.*the last 5 minutes.*after 10 minutes/)
+  draw({covered: 0})
+  assert.match(page.read('pageSummary'), /No trade recorded yet/)
+  assert.deepEqual(top(Array.from({length: 8}, (_, i) => ['w' + i, 1])).at(-1), ['Other', 3])
 })

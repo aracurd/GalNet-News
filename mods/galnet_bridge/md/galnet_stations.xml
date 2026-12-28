@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mdscript name="GalNetStations" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
+  <!-- Reads the player's own stations, one at a time and one small step per pass:
+         factory|own|begin|code
+         factory|own|head|code|workers|workers needed|free storage|storage|account in Cr|name
+         factory|own|line|code|products|state|modules|missing inputs|inputs
+         factory|own|ware|code|rows of id|stock|target|on the way|made here|average price in Cr|name
+         factory|own|site|code|waiting for|percent done|account in Cr|wanted in Cr|builder in place|builder
+         factory|own|part|code|rows of modules|state|name
+         factory|own|need|code|rows of id|total|missing|stock|on the way|name
+         factory|own|end|code
+       Rows are separated by a broken bar. stations.py keeps the latest complete reading of each station.
+       A message must stay below 960 bytes, so rows are sent a few at a time. -->
+  <cues>
+    <cue name="Stations">
+      <actions>
+        <set_value name="$Queue" exact="[]"/>
+        <set_value name="$Step" exact="''"/>
+        <set_value name="$NextRound" exact="player.age + 5s"/>
+      </actions>
+      <cues>
+        <!-- After a load the companion starts empty. Drop the half-read station and start again. -->
+        <cue name="Restart" instantiate="true">
+          <conditions>
+            <event_universe_generated/>
+          </conditions>
+          <actions>
+            <set_value name="$Queue" exact="[]"/>
+            <set_value name="$Step" exact="''"/>
+            <set_value name="$NextRound" exact="player.age + 5s"/>
+          </actions>
+        </cue>
+
+        <cue name="Read" instantiate="true" checkinterval="100ms">
+          <actions>
+            <do_if value="$Step == '' and not $Queue.count and player.age ge $NextRound">
+              <set_value name="$NextRound" exact="player.age + 15s"/>
+              <find_station_by_true_owner name="$Queue" faction="faction.player" space="player.galaxy" multiple="true"/>
+            </do_if>
+            <do_elseif value="$Step == '' and $Queue.count">
+              <set_value name="$Station" exact="$Queue.{$Queue.count}"/>
+              <remove_value name="$Queue.{$Queue.count}"/>
+              <do_if value="@$Station.exists and @$Station.sector.exists and $Station.trueowner == faction.player">
+                <set_value name="$Code" exact="$Station.idcode"/>
+                <raise_lua_event name="'galnet.observation'" param="'factory|own|begin|%s'.[$Code]"/>
+                <raise_lua_event name="'galnet.observation'" param="'factory|own|head|%s|%s|%s|%s|%s|%s|%s'.[$Code, @$Station.workforce.amount, @$Station.workforce.optimal, @$Station.cargo.free.all, @$Station.cargo.capacity.all, if @$Station.money then $Station.money / 1Cr else 0, $Station.knownname]"/>
+                <generate_shortage_reports object="$Station" type="class.production" insufficient="$Inputs" overflow="$Surplus"/>
+                <set_value name="$Missing" exact="$Inputs.keys.list"/>
+                <set_value name="$Full" exact="$Surplus.keys.list"/>
+                <set_value name="$Modules" exact="$Station.productions"/>
+                <set_value name="$Keys" exact="[]"/>
+                <set_value name="$Heads" exact="[]"/>
+                <set_value name="$Tails" exact="[]"/>
+                <set_value name="$Counts" exact="[]"/>
+                <!-- A ware can be a product and an input. The table lists it once. -->
+                <set_value name="$Listed" exact="table[]"/>
+                <do_for_each name="$List" in="[$Station.products.list, $Station.resources.list, $Station.tradewares.list]">
+                  <do_for_each name="$Ware" in="$List">
+                    <set_value name="$Listed.{$Ware}" exact="true"/>
+                  </do_for_each>
+                </do_for_each>
+                <set_value name="$Wares" exact="$Listed.keys.list"/>
+                <remove_value name="$Listed"/>
+                <set_value name="$Step" exact="'lines'"/>
+              </do_if>
+            </do_elseif>
+            <do_elseif value="not @$Station.exists">
+              <!-- Destroyed while it was read. The unfinished reading is dropped by the next begin. -->
+              <set_value name="$Step" exact="''"/>
+            </do_elseif>
+
+            <do_elseif value="$Step == 'lines'">
+              <do_all exact="[12, $Modules.count].min">
+                <set_value name="$Module" exact="$Modules.{$Modules.count}"/>
+                <remove_value name="$Modules.{$Modules.count}"/>
+                <do_if value="@$Module.isoperational and $Module.products.count">
+                  <!-- Test the pause first. A paused module can still report its earlier state. -->
+                  <set_value name="$State" exact="if $Module.ispausedmanually then 'paused' else if $Module.ispaused then 'other' else if $Module.iswaitingforresources then 'wait' else if $Module.iswaitingforstorage then 'full' else if $Module.isproducing then 'run' else 'other'"/>
+                  <set_value name="$Makes" exact="''"/>
+                  <do_for_each name="$Ware" in="$Module.products.list">
+                    <set_value name="$Makes" exact="if $Makes == '' then $Ware.id else $Makes + ',' + $Ware.id"/>
+                    <!-- A line stopped by full storage has no flag of its own. The overflow report names its product. -->
+                    <do_if value="$State == 'other' and not $Module.ispaused and $Full.indexof.{$Ware}">
+                      <set_value name="$State" exact="'full'"/>
+                    </do_if>
+                  </do_for_each>
+                  <set_value name="$Uses" exact="''"/>
+                  <set_value name="$Want" exact="''"/>
+                  <do_for_each name="$Ware" in="$Module.resources.list">
+                    <set_value name="$Uses" exact="if $Uses == '' then $Ware.id else $Uses + ',' + $Ware.id"/>
+                    <do_if value="$State == 'wait' and $Missing.indexof.{$Ware}">
+                      <set_value name="$Want" exact="if $Want == '' then $Ware.id else $Want + ',' + $Ware.id"/>
+                    </do_if>
+                  </do_for_each>
+                  <set_value name="$Head" exact="'%s|%s'.[$Makes, $State]"/>
+                  <set_value name="$Tail" exact="'%s|%s'.[$Want, $Uses]"/>
+                  <!-- Formatted text is a list value, not a valid table key. -->
+                  <set_value name="$Key" exact="'%s|%s'.[$Head, $Tail]"/>
+                  <set_value name="$Index" exact="$Keys.indexof.{$Key}"/>
+                  <do_if value="$Index">
+                    <set_value name="$Counts.{$Index}" operation="add"/>
+                  </do_if>
+                  <do_else>
+                    <append_to_list name="$Keys" exact="$Key"/>
+                    <append_to_list name="$Heads" exact="$Head"/>
+                    <append_to_list name="$Tails" exact="$Tail"/>
+                    <append_to_list name="$Counts" exact="1"/>
+                  </do_else>
+                </do_if>
+              </do_all>
+              <do_if value="not $Modules.count">
+                <do_for_each name="$Head" counter="$Index" in="$Heads">
+                  <raise_lua_event name="'galnet.observation'" param="'factory|own|line|%s|%s|%s|%s'.[$Code, $Head, $Counts.{$Index}, $Tails.{$Index}]"/>
+                </do_for_each>
+                <set_value name="$Step" exact="'wares'"/>
+              </do_if>
+            </do_elseif>
+
+            <do_elseif value="$Step == 'wares'">
+              <set_value name="$Rows" exact="''"/>
+              <do_all exact="[5, $Wares.count].min">
+                <set_value name="$Ware" exact="$Wares.{$Wares.count}"/>
+                <remove_value name="$Wares.{$Wares.count}"/>
+                <!-- A trader sells TO this station. Exclude virtual reservations. -->
+                <get_ware_reservation object="$Station" ware="$Ware" type="sell" virtual="false" result="$Incoming"/>
+                <set_value name="$Rows" exact="'%s¦%s|%s|%s|%s|%s|%s|%s'.[$Rows, $Ware.id, $Station.cargo.{$Ware}.count, $Station.cargo.{$Ware}.target, $Incoming, if $Station.products.list.indexof.{$Ware} then 1 else 0, $Ware.averageprice / 1Cr, $Ware.name]"/>
+              </do_all>
+              <do_if value="$Rows != ''">
+                <raise_lua_event name="'galnet.observation'" param="'factory|own|ware|%s|%s'.[$Code, $Rows]"/>
+              </do_if>
+              <do_if value="not $Wares.count">
+                <set_value name="$Processor" exact="@$Station.buildingprocessor"/>
+                <do_if value="@$Processor.exists or @$Station.hasplannedconstruction">
+                  <set_value name="$Storage" exact="@$Station.buildstorage"/>
+                  <set_value name="$Builder" exact="@$Station.buildingmodule.constructionvessel"/>
+                  <set_value name="$Wait" exact="if @$Processor.iswaitingforresources then 'resources' else if @$Processor.iswaitingforconstructionvessel then 'builder' else if @$Processor.iswaitingforstorage then 'storage' else if @$Processor.isbuilding then '' else 'start'"/>
+                  <raise_lua_event name="'galnet.observation'" param="'factory|own|site|%s|%s|%s|%s|%s|%s|%s'.[$Code, $Wait, if @$Processor.totaltime gt 0s then (100 * $Processor.elapsedtime / $Processor.totaltime)i else 0, if @$Storage.money then $Storage.money / 1Cr else 0, if @$Storage.wantedmoney then $Storage.wantedmoney / 1Cr else 0, if @$Station.buildingmodule.constructionvesseldeployed then 1 else 0, if @$Builder.exists then '%s (%s)'.[$Builder.knownname, $Builder.idcode] else '']"/>
+                  <set_value name="$Plan" exact="@$Station.plannedconstruction.sequence"/>
+                  <set_value name="$Entries" exact="if @$Plan.count then $Plan.count else 0"/>
+                  <set_value name="$Entry" exact="1"/>
+                  <set_value name="$Keys" exact="[]"/>
+                  <set_value name="$Counts" exact="[]"/>
+                  <set_value name="$Needs" exact="if @$Processor.currentslotresources.count then $Processor.currentslotresources.list else []"/>
+                  <set_value name="$Step" exact="'plan'"/>
+                </do_if>
+                <do_else>
+                  <set_value name="$Step" exact="'end'"/>
+                </do_else>
+              </do_if>
+            </do_elseif>
+
+            <do_elseif value="$Step == 'plan'">
+              <do_all exact="[16, $Entries - $Entry + 1].min">
+                <do_if value="@$Plan.{$Entry}.exists">
+                  <set_value name="$Module" exact="@$Station.planmodule.{$Plan.{$Entry}.id}"/>
+                  <set_value name="$Key" exact="'%s|%s'.[if @$Module.isoperational then 'built' else if @$Module.exists then 'now' else 'plan', $Plan.{$Entry}.macro.name]"/>
+                  <set_value name="$Index" exact="$Keys.indexof.{$Key}"/>
+                  <do_if value="$Index">
+                    <set_value name="$Counts.{$Index}" operation="add"/>
+                  </do_if>
+                  <do_else>
+                    <append_to_list name="$Keys" exact="$Key"/>
+                    <append_to_list name="$Counts" exact="1"/>
+                  </do_else>
+                </do_if>
+                <set_value name="$Entry" operation="add"/>
+              </do_all>
+              <do_if value="$Entry gt $Entries">
+                <set_value name="$Step" exact="'parts'"/>
+              </do_if>
+            </do_elseif>
+
+            <do_elseif value="$Step == 'parts'">
+              <!-- From the front, so the modules keep the order in which they will be built. -->
+              <set_value name="$Rows" exact="''"/>
+              <do_all exact="[6, $Keys.count].min">
+                <set_value name="$Rows" exact="'%s¦%s|%s'.[$Rows, $Counts.{1}, $Keys.{1}]"/>
+                <remove_value name="$Counts.{1}"/>
+                <remove_value name="$Keys.{1}"/>
+              </do_all>
+              <do_if value="$Rows != ''">
+                <raise_lua_event name="'galnet.observation'" param="'factory|own|part|%s|%s'.[$Code, $Rows]"/>
+              </do_if>
+              <do_if value="not $Keys.count">
+                <set_value name="$Step" exact="'needs'"/>
+              </do_if>
+            </do_elseif>
+
+            <do_elseif value="$Step == 'needs'">
+              <set_value name="$Rows" exact="''"/>
+              <do_all exact="[5, $Needs.count].min">
+                <set_value name="$Ware" exact="$Needs.{$Needs.count}"/>
+                <remove_value name="$Needs.{$Needs.count}"/>
+                <do_if value="@$Processor.exists and @$Storage.exists">
+                  <get_ware_reservation object="$Storage" ware="$Ware" type="sell" virtual="false" result="$Incoming"/>
+                  <set_value name="$Rows" exact="'%s¦%s|%s|%s|%s|%s|%s'.[$Rows, $Ware.id, $Processor.currentslotresources.{$Ware}.count, $Processor.neededslotresources.{$Ware}.count, $Storage.cargo.{$Ware}.count, $Incoming, $Ware.name]"/>
+                </do_if>
+              </do_all>
+              <do_if value="$Rows != ''">
+                <raise_lua_event name="'galnet.observation'" param="'factory|own|need|%s|%s'.[$Code, $Rows]"/>
+              </do_if>
+              <do_if value="not $Needs.count">
+                <set_value name="$Step" exact="'end'"/>
+              </do_if>
+            </do_elseif>
+
+            <do_elseif value="$Step == 'end'">
+              <raise_lua_event name="'galnet.observation'" param="'factory|own|end|%s'.[$Code]"/>
+              <set_value name="$Step" exact="''"/>
+            </do_elseif>
+          </actions>
+        </cue>
+      </cues>
+    </cue>
+  </cues>
+</mdscript>

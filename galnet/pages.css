@@ -217,3 +217,19 @@ p.names .link:hover{text-decoration-color:currentColor}
   .twin>:first-child{grid-column:1/-1;justify-self:start}
   .lede .vitals{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* ---------- Profit ---------- */
+
+/* Trade has no place on the map, so the details take the whole column. */
+[data-page=profit] :is(#upper,#upper+.split){display:none}
+[data-page=profit] main{--side:min(46rem,46%)}
+[data-page=profit] .lede h2{flex:1 0 100%;font-size:2.4rem}
+.earned{display:flex;gap:.8rem;height:14rem;border-bottom:1px solid var(--edge);background:repeating-linear-gradient(0deg,transparent 0 calc(25% - 1px),var(--line) 0 25%)}
+.earned button{flex:1;display:flex;align-items:flex-end;justify-content:center;gap:2px;height:100%}
+.earned button:is(:hover,:focus-visible){background:#142032}
+.earned i{flex:0 1 1.35rem;border-radius:4px 4px 0 0}
+.earnedKey{display:flex;flex-wrap:wrap;gap:.2rem 1.4rem;margin:.4rem 0 .8rem;font-size:.94rem;color:var(--text)}
+.earnedKey i{display:inline-block;width:.8rem;height:.8rem;margin-right:.45rem;vertical-align:-.08rem}
+.earnedTimes{display:flex;gap:.8rem;padding-top:.3rem;font-size:.9rem;color:var(--muted)}
+.earnedTimes span{flex:1;text-align:right}
+[data-page=profit] .gauge{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) 4rem}

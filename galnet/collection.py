@@ -4,13 +4,18 @@ import re
 import struct
 import zlib
 
+if __package__:
+    from . import stations
+else:
+    import stations
+
 SLOTS, STRIDE = 2048, 1024
 HEADER = struct.Struct("<IIdQ40s")
 SIZES = ("s", "m", "l", "xl")
 ROLES = ("fight", "trade", "mine", "build", "salvage", "auxiliary", "other")
 PHASES = ("prepare_for_invasion", "beachhead", "retreat", "handoff")
 DAY = 86400
-STATES = ("run", "wait", "full", "paused", "other")
+STATES = stations.LINES
 
 
 def add_line(owners, owner, new_site, product, state, missing, count=1):
@@ -42,6 +47,7 @@ def setup(db):
         CREATE TABLE IF NOT EXISTS collection_saves (fingerprint TEXT PRIMARY KEY, ranges TEXT);
         CREATE TABLE IF NOT EXISTS collection_parents (run TEXT PRIMARY KEY, ranges TEXT);
     """)
+    stations.setup(db)
 
 
 def sources(db, run, end):
@@ -110,6 +116,8 @@ def prune(db, run):
                                      ("invasion_survey", 4096, "time", DAY),
                                      ("ship_launch", 150000, "time", 7 * DAY),
                                      ("trade_sale", 150000, "time", DAY),
+                     ("own_trade", 150000, "time", DAY),
+                     ("own_watch", 6000, "time", DAY),
                                      ("trade_gap", 6000, "time", DAY)):
         if run:
             db.execute(f"DELETE FROM {table} WHERE run=? AND {clock}<(SELECT max({clock}) FROM {table} WHERE run=?) - ?",
@@ -186,10 +194,12 @@ class Collector:
     """Keep only work in progress in memory. Restarting mid-scan waits for a full pass."""
     def __init__(self, track_products=False):
         self.track_products = track_products
+        self.stations = stations.Readings()
         self.reset()
 
     def reset(self):
         self.fleet = self.forces = None
+        self.stations.drop()
         self.resources = None
         self.factories = None
         self.lines = {}
@@ -233,6 +243,10 @@ class Collector:
             except (ValueError, OverflowError):
                 if message.startswith("resource|"):
                     self._resource(db, run, info, stamp, "gap")
+                elif message.startswith("factory|own|"):
+                    self.stations.drop()
+                elif message.startswith("factory|trade|"):
+                    db.execute("INSERT OR IGNORE INTO trade_gap VALUES(?,?)", (run, stamp))
                 elif message.startswith("factory|"):
                     self.factories = None
                     self.completed = None
@@ -246,6 +260,12 @@ class Collector:
         kind, _, data = message.partition("|")
         if kind == "resource":
             self._resource(db, run, info, stamp, data)
+        elif kind == "factory" and data.startswith("own|"):
+            if data.startswith("own|begin|"):
+                stations.watch(db, run, stamp)
+            self.stations.read(run, stamp, data[4:])
+        elif kind == "factory" and data.startswith("trade|"):
+            stations.trade(db, run, stamp, data[6:])
         elif kind == "factory":
             self._factory(db, run, info, stamp, data)
         elif kind == "sale":

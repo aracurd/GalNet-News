@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {arrange, attacked, average, clock, doing, groupsOf, signs, tone} from './fleet.mjs'
+import {arrange, attacked, average, clock, doing, groupsOf, raids, signs, tone} from './fleet.mjs'
 
 const item = (id, extra = {}) => ({id, name: id, size: 's', role: 'fight', hull: 100, shield: 100, hit: null, leader: '', group: 0, job: '', docked: false, command: '', action: '', ...extra})
 
@@ -35,6 +35,20 @@ test('picks the order icons that the game shows', () => {
   assert.deepEqual(at({order: 'movewait', behaviour: 'wait', docked: true}), [['movewait', ''], ['dockat', '']])
   assert.deepEqual(at({order: 'follow', behaviour: 'follow', failed: true}), [['follow', 'failed']])
   assert.deepEqual(at({}), [])
+})
+
+test('raises one alarm for each attack', () => {
+  const known = new Set(), at = (ship, base = null) => {
+    const {now, fresh} = raids([item('BASE', {size: 'station', hit: base}), item('LEAD', {size: 'l'}), item('WING', {leader: 'LEAD', hit: ship})], known)
+    return [now, fresh].map(list => list.map(e => e.head.id).join())
+  }
+  assert.deepEqual(at(null), ['', ''])
+  assert.deepEqual(at(2, 2), ['LEAD,BASE', 'LEAD,BASE'])
+  assert.deepEqual(at(3), ['LEAD', ''])
+  assert.deepEqual(at(40), ['', ''])
+  assert.deepEqual(at(1), ['LEAD', ''])
+  assert.deepEqual(at(61), ['', ''])
+  assert.deepEqual(at(1), ['LEAD', 'LEAD'])
 })
 
 test('sorts fleets by their own names', () => {

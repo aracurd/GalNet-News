@@ -1,3 +1,4 @@
+import './alarm.mjs'
 import {waiting, waitingFor, blocs, relations, clock, edition, validFrame, articleNote, exactFigures, plain, color, fullName, shortName, code,
   kind, storyColor, sectorsOf, nearbyReports, involved, worth, figure, forces, campaignStats, stance, relationSummary, span, lossSummary, lossStories, lossSegments,
   footing, footingSummary, toll, compact, amount, withoutIntel, performanceNote, coverage, sectorTally} from './feed.mjs'
@@ -96,14 +97,14 @@ const state = {channel: '', view: 'front', hours: '2', sector: '', id: null, mis
 const NO_TRADE = state.trade
 const overlaid = () => !!state.profile || state.directory
 const LAYERS = {reports: 'News', wars: 'Wars', plans: 'Invasions', strength: 'Fleets', losses: 'Losses', territory: 'Territory', relations: 'Relations',
-  supply: 'Wares', economies: 'Factories', balance: 'Trade balance', trade: 'Trade risk', empire: 'My Empire'}
-const CHAPTERS = {News: ['reports'], Combat: ['wars', 'plans', 'strength', 'losses', 'territory', 'relations'], Economy: ['supply', 'economies', 'balance', 'trade'], 'My Empire': ['empire']}
+  supply: 'Wares', economies: 'Factories', balance: 'Trade balance', trade: 'Trade risk', empire: 'Property', profit: 'Profit'}
+const CHAPTERS = {News: ['reports'], Combat: ['wars', 'plans', 'strength', 'losses', 'territory', 'relations'], Economy: ['supply', 'economies', 'balance', 'trade'], 'My Empire': ['empire', 'profit']}
 const EDITIONS = {front: 'Front page', major: 'Major', all: 'All reports'}
 const chapterOf = layer => Object.keys(CHAPTERS).find(name => CHAPTERS[name].includes(layer))
 // Each section reopens on the page last read in it.
 const lastPage = Object.fromEntries(Object.entries(CHAPTERS).map(([name, [first]]) => [name, first]))
 // Pages built on strategy.py.
-const PAGES = ['wars', 'strength', 'territory', 'supply', 'economies', 'balance']
+const PAGES = ['wars', 'strength', 'territory', 'supply', 'economies', 'balance', 'profit']
 // Where each page keeps its sector filter. The others have no figures by sector.
 const PANELS = {reports: 'sector', losses: 'lossSector', trade: 'riskSector', plans: 'planSector', wars: 'pageSector', strength: 'pageSector', territory: 'pageSector', supply: 'pageSector'}
 const sectorFilter = () => overlaid() || !PANELS[state.layer] ? '' : state[PANELS[state.layer]]

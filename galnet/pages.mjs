@@ -3,6 +3,7 @@ import {blocs, clock, code, color, compact, fullName, plain, shortName, span, to
 import {times} from './risk.mjs'
 import {FOES, profile} from './profile.mjs'
 import {history, spark} from './trend.mjs'
+import {profitPage} from './earnings.mjs'
 import {balances, balanceScope, breakdown, demand, factoryRanks, industryPage, makers, wareLabel} from './industry.mjs'
 
 export const count = (n, one, many = one + 's') => n.toLocaleString('en-US') + ' ' + (n === 1 ? one : many)
@@ -245,6 +246,7 @@ export function pagesPanel(tools) {
 
   // A sector picked on the map or in a list narrows the page. Factories and balances have no figures by sector.
   function filter(sector) {
+    if (state.layer === 'profit') return tools.pickSector(sector)
     if (state.layer === 'economies') return tools.openStations(sector)
     if (state.layer === 'balance') return holder(sector) && holder(sector) !== 'ownerless' ? pick('balance', holder(sector)) : null
     state.pageSector = state.pageSector === sector ? '' : sector
@@ -499,6 +501,8 @@ export function pagesPanel(tools) {
           note: 'Bought ' + tradeAmount(row.bought) + ', sold ' + tradeAmount(row.sold)})), none: 'No trade recorded for this faction in ' + span(state.hours) + '.', ...(open && detail())}
     },
 
+    profit: s => profitPage(tools, s.profit, Number(state.hours)),
+
     supply(s, options) {
       hint = 'Larger circles mean larger shortages. Select a sector to filter.'
       return options.view === 'factions' ? shortfalls(s, options) : options.view === 'stations' ? stations(s, options) : wares(s, options)
@@ -670,7 +674,7 @@ export function pagesPanel(tools) {
     const page = state.profile ? 'profile' : state.directory ? 'factions' : state.layer, age = data.run + '/' + data.hours
     if (data.strategy) kept[data.strategy.page] = {age, strategy: data.strategy}
     const strategy = kept[page]?.age === age && !data.waiting ? kept[page].strategy : null
-    const {channel, hours} = state, sector = ['economies', 'balance'].includes(page) ? '' : state.pageSector
+    const {channel, hours} = state, sector = ['economies', 'balance', 'profit'].includes(page) ? '' : state.pageSector
     // Replacement rates exist by faction only, not by sector.
     const views = (page === 'strength' && sector) || (page === 'economies' && (hidden() || !strategy?.resources)) ? [] : Object.entries(VIEWS[page] ?? {})
     const view = !views.length ? '' : state.views[page] ?? (page === 'territory' && strategy && !strategy.changes.length ? 'held' : views[0][0])

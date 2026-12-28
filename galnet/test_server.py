@@ -98,6 +98,8 @@ class AccessTests(unittest.TestCase):
     def test_the_internet_stays_out(self):
         clients = {"192.168.1.20": 200, "10.0.0.5": 200, "100.90.1.2": 200, "8.8.8.8": 403}
         self.assertEqual({c: self.ask("127.0.0.2", True, c) for c in clients}, clients)
+        for client in ("8.8.8.8", "192.168.1.20"):
+            self.assertEqual([self.ask(host, True, client) for host in ("127.0.0.1", "localhost")], [403, 403])
 
     def test_page_shows_the_link_only_when_open(self):
         for lan in (False, True):

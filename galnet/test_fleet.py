@@ -33,6 +33,8 @@ class FleetTests(unittest.TestCase):
         self.assertIsNone(fleet.parse("#player|1|0\n"))
         self.assertEqual(fleet.phrase(fleet.COMMANDS, "command.modded", ""), "modded")
         self.assertEqual(fleet.phrase(fleet.COMMANDS, "trade", "Wharf"), "Trade with Wharf")
+        for odd in ("{}{}", "{x}{}", "{:>999999999}{}"):
+            self.assertTrue(fleet.phrase(fleet.COMMANDS, odd, "Wharf").endswith("Wharf"))
 
     def test_arrived_ship_waits(self):
         for action, shown in (("standingby", "wait"), ("flyingto", "movewait")):
@@ -49,7 +51,7 @@ class FleetTests(unittest.TestCase):
         self.assertEqual((answer["time"], answer["fleet"]["items"][0]["id"]), (7.0, "ABC-123"))
         with patch.object(livemap, "latest", return_value=None):
             self.assertEqual(fleet.body(), b"null")
-        for path in ("/fleet", "/fleet.mjs", "/fleet.css"):
+        for path in ("/fleet", "/fleet.mjs", "/fleet.css", "/alarm.mjs"):
             self.assertTrue((server.ROOT / server.FILES[path][0]).is_file(), path)
 
 

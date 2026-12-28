@@ -7,6 +7,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/fleet.css">
+  <link rel="stylesheet" href="/station.css">
   <script type="module" src="/fleet.mjs"></script>
 </head>
 <body>
@@ -19,7 +20,7 @@
   </header>
   <main id="main" hidden>
     <section id="list" aria-label="Property"></section>
-    <section id="pane" aria-label="Details"><div id="top"></div><div id="ships"></div></section>
+    <section id="pane" aria-label="Details"><div id="top"></div><nav id="tabs" aria-label="Station" hidden></nav><div id="body" hidden></div><div id="ships"></div></section>
   </main>
   <p id="notice"></p>
   <nav id="dock" aria-label="Main">
