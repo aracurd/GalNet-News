@@ -56,7 +56,7 @@ These screenshots show GalNet News 1.16 replaying recorded game data. Select any
 | [![Seven miners and two traders that work for Bright Promise Refined Goods Complex III](design/screenshots/station-ships.png)](design/screenshots/station-ships.png) | [![Hatikvah’s Choice I Scrap Processing Factory I waiting for Claytronics and Hull Parts, with 23 of 32 modules built](design/screenshots/station-build.png)](design/screenshots/station-build.png) |
 | Check the miners and traders that work for a station. | See which modules are planned and which resources the current one still needs. |
 
-The 1.16 download does not include the Fleet page. [Build this version from source](#build-from-source) to use it.
+The original GalNet News 1.16 does not have the Fleet page. Use a [release of this fork](https://github.com/aracurd/GalNet-News/releases), such as `GalNet-1.16-fleet.1.zip`.
 
 ## Requirements
 
@@ -73,7 +73,7 @@ DLCs are optional.
 
 ## Install
 
-1. Download `GalNet-1.16.zip` and `X4Native-900-634655-for-GalNet.zip` from the latest release. Skip the second file if you already have X4Native for build 634655.
+1. Download the `GalNet` ZIP file and `X4Native-900-634655-for-GalNet.zip` from the newest [release](https://github.com/aracurd/GalNet-News/releases). Skip the second file if you already have X4Native for build 634655.
 2. Close X4.
 3. In Steam, right-click **X4: Foundations** and select **Manage > Browse local files**. Open the `extensions` folder. Create it if it does not exist.
 4. Extract both ZIP files into `extensions`. **Extract All** in Windows suggests a new folder named after the ZIP file. Remove that last part, so that the path ends with `extensions`. These two files must exist afterwards:
@@ -166,6 +166,8 @@ You need Windows, PowerShell 7, Git, Python 3.11 or newer (64-bit), Node.js 22 o
 ```
 
 This downloads X4Native and PyInstaller, builds everything, runs the tests and writes the ZIP files to `build/release`. See [Data and checks](galnet/README.md#data-and-checks) for single steps.
+
+To publish a release on GitHub, open **Actions > Release > Run workflow** on `main` and tick **Pre-release** if you want one. It builds everything from source, runs the tests and numbers the release itself. Pull requests run the same build without publishing.
 
 ## Report a problem
 

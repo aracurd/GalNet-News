@@ -7,9 +7,11 @@
   contains a path or name from this PC. Publishes and installs nothing.
 .PARAMETER SkipBuild
   Packs the DLLs and the companion that are already built.
+.PARAMETER Suffix
+  Added to the version in the name of the GalNet ZIP file, such as -fleet.1.
 #>
 [CmdletBinding()]
-param([string]$Python = 'python', [switch]$SkipBuild)
+param([string]$Python = 'python', [switch]$SkipBuild, [string]$Suffix)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $mod = "$root\mods\galnet_bridge"
@@ -78,7 +80,7 @@ $stage = "$out\files"
 $galnet = "$stage\GalNet\galnet_bridge"
 $native = "$stage\X4Native\x4native"
 [void](New-Item -ItemType Directory -Force -Path "$galnet\licenses", "$galnet\md", "$galnet\native", $native)
-foreach ($file in 'content.xml', 'x4native.json', 'JSON-LICENSE.txt', 'md\galnet_map.xml', 'md\galnet_watch.xml', 'native\galnet_bridge.dll') {
+foreach ($file in 'content.xml', 'x4native.json', 'JSON-LICENSE.txt', 'md\galnet_map.xml', 'md\galnet_stations.xml', 'md\galnet_watch.xml', 'native\galnet_bridge.dll') {
     Copy-Item -LiteralPath "$mod\$file" -Destination "$galnet\$file"
 }
 Copy-Item -LiteralPath "$mod\companion" -Destination $galnet -Recurse
@@ -107,7 +109,7 @@ if (-not (Get-Content -LiteralPath "$PSScriptRoot\release\README.txt" -Raw).Cont
 & "$root\build\galnet-companion\venv\Scripts\python.exe" "$PSScriptRoot\check_release.py" $stage
 if ($LASTEXITCODE) { throw 'The package is not fit for release.' }
 
-$zips = "$out\GalNet-$version.zip", "$out\X4Native-$label-for-GalNet.zip"
+$zips = "$out\GalNet-$version$Suffix.zip", "$out\X4Native-$label-for-GalNet.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory("$stage\GalNet", $zips[0], 'Optimal', $false)
 [IO.Compression.ZipFile]::CreateFromDirectory("$stage\X4Native", $zips[1], 'Optimal', $false)
 $zips | ForEach-Object { '{0}  {1}' -f (Get-FileHash -LiteralPath $_).Hash.ToLower(), (Split-Path $_ -Leaf) } |

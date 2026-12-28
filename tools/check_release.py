@@ -13,6 +13,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = """GalNet/galnet_bridge/README.txt GalNet/galnet_bridge/content.xml GalNet/galnet_bridge/x4native.json
 GalNet/galnet_bridge/md/galnet_watch.xml GalNet/galnet_bridge/md/galnet_map.xml
+GalNet/galnet_bridge/md/galnet_stations.xml
 GalNet/galnet_bridge/native/galnet_bridge.dll GalNet/galnet_bridge/companion/GalNet.exe
 GalNet/galnet_bridge/companion/_internal/index.html GalNet/galnet_bridge/companion/_internal/atlas.json
 GalNet/galnet_bridge/companion/_internal/industry.mjs
