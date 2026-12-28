@@ -20,12 +20,12 @@ if __package__:
     from . import editor_cli, editor as front_editor
     from .newsroom import Newsroom, valid, HOURS, DEFAULT_HOURS, FACTIONS, ARTICLE_LIMIT
     from .history import SaveHistory, ui_reload
-    from . import rewrite, incidents, intel, combat, frontpage, collection, risk, invasions, strategy, livemap, icons
+    from . import rewrite, incidents, intel, combat, frontpage, collection, risk, invasions, strategy, livemap, icons, fleet
 else:
     import editor_cli, editor as front_editor
     from newsroom import Newsroom, valid, HOURS, DEFAULT_HOURS, FACTIONS, ARTICLE_LIMIT
     from history import SaveHistory, ui_reload
-    import rewrite, incidents, intel, combat, frontpage, collection, risk, invasions, strategy, livemap, icons
+    import rewrite, incidents, intel, combat, frontpage, collection, risk, invasions, strategy, livemap, icons, fleet
 
 ROOT = Path(__file__).resolve().parent
 
@@ -67,6 +67,7 @@ FILES = {"/": ("index.html", "text/html"), "/app.mjs": ("app.mjs", "text/javascr
          "/profile.mjs": ("profile.mjs", "text/javascript"), "/trend.mjs": ("trend.mjs", "text/javascript"),
          "/galaxy.mjs": ("galaxy.mjs", "text/javascript"),
          "/map": ("map.html", "text/html"), "/map.mjs": ("map.mjs", "text/javascript"), "/map.css": ("map.css", "text/css"),
+         "/fleet": ("fleet.html", "text/html"), "/fleet.mjs": ("fleet.mjs", "text/javascript"), "/fleet.css": ("fleet.css", "text/css"),
          "/atlas.mjs": ("atlas.mjs", "text/javascript"), "/atlas.json": ("atlas.json", "application/json"),
          "/icons.mjs": ("icons.mjs", "text/javascript"), "/iconnames.json": ("iconnames.json", "application/json"),
          "/galnet-news.svg": ("galnet-news.svg", "image/svg+xml"), "/galnet-map.svg": ("galnet-map.svg", "image/svg+xml"),
@@ -403,6 +404,8 @@ class Handler(BaseHTTPRequestHandler):
             mime = "application/json"
         elif self.path == "/map/live":
             body, mime = livemap.body() if self.server.live else b"null", "application/json"
+        elif self.path == "/fleet/live":
+            body, mime = fleet.body() if self.server.live else b"null", "application/json"
         elif self.path in MAPS:
             ready = self.server.wake()
             with self.server.timed("map response"):
@@ -411,6 +414,8 @@ class Handler(BaseHTTPRequestHandler):
                 news = None if self.server.loading else livemap.overlay(publication, live, MAPS[self.path])
                 body, mime = json.dumps(dict(live=live, news=news), ensure_ascii=False).encode(), "application/json"
         elif self.path in ("/icons.png", "/icons.json") and (sheet := icons.sheet()):
+            body, mime = sheet[self.path.endswith("json")], "application/json" if self.path.endswith("json") else "image/png"
+        elif self.path in ("/orders.png", "/orders.json") and (sheet := icons.orders()):
             body, mime = sheet[self.path.endswith("json")], "application/json" if self.path.endswith("json") else "image/png"
         elif self.path in FILES:
             name, mime = FILES[self.path]

@@ -2,12 +2,15 @@
 <mdscript name="GalNetMap" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="md.xsd">
   <!-- Sends what the player's own map shows, in sections that the companion replaces whole:
          player    where the player is
-         own       every ship of the player
+         own       every ship of the player, and a "~" row with the health and current action of
+                 each ship and station of the player
          contacts  other ships currently visible to the player
          stations  stations known to the player, and the player's satellites, beacons and probes
          space     sectors and gates known to the player
        A message is "section|flags|rows". Flag b starts a section and e completes it. Rows are lines, and
        the name comes last in a row because players can type anything there. Positions are in units of 100 m.
+       Names, targets and sectors in a "~" row can contain a pipe, so its fields are separated by a broken bar.
+       The map skips these rows. fleet.py reads them.
        Every message crosses from the script through Lua to the bridge, so rows are sent in batches. -->
   <cues>
     <cue name="Map">
@@ -19,6 +22,7 @@
         <set_value name="$Surveying" exact="false"/>
         <set_value name="$NextPlayer" exact="0s"/>
         <set_value name="$NextShips" exact="0s"/>
+        <set_value name="$NextContacts" exact="0s"/>
         <set_value name="$NextSurvey" exact="0s"/>
         <set_value name="$Samples" exact="0"/>
         <set_value name="$NextTrial" exact="player.age + 20s"/>
@@ -37,6 +41,7 @@
             <set_value name="$Surveying" exact="false"/>
             <set_value name="$NextPlayer" exact="0s"/>
             <set_value name="$NextShips" exact="0s"/>
+            <set_value name="$NextContacts" exact="0s"/>
             <set_value name="$NextSurvey" exact="0s"/>
             <!-- Optional profiling run only. Set to 90 for 30 interleaved trials per query,
                  and turn on the bridge's debug logging. It ignores the trials otherwise. -->
@@ -83,16 +88,24 @@
             <!-- The GalNet census has totals, not positions. Ask X4 to filter other ships before
                  returning any rows. This includes remote wingmen without a search per sensor. -->
             <do_if value="$Section == '' and player.age ge $NextShips">
-              <set_value name="$NextShips" exact="player.age + 5s"/>
+              <set_value name="$NextShips" exact="player.age + 2s"/>
               <set_value name="$Section" exact="'own'"/>
               <raise_lua_event name="'galnet.map'" param="'own|b|'"/>
               <find_ship_by_true_owner name="$Ships" faction="faction.player" space="player.galaxy" multiple="true" class="[class.ship_s, class.ship_m, class.ship_l, class.ship_xl]"/>
+              <find_station_by_true_owner name="$Stations" faction="faction.player" space="player.galaxy" multiple="true"/>
+              <append_list_elements name="$Ships" other="$Stations"/>
+              <remove_value name="$Stations"/>
             </do_if>
             <do_elseif value="$Section == 'own' and not $Ships.count">
               <raise_lua_event name="'galnet.map'" param="'own|e|'"/>
-              <set_value name="$Section" exact="'contacts'"/>
-              <raise_lua_event name="'galnet.map'" param="'contacts|b|'"/>
-              <find_ship name="$Ships" space="player.galaxy" multiple="true" isinliveview="true" trueowner="faction.player" negateownerfilter="true" masstraffic="false" docked="false" class="[class.ship_s, class.ship_m, class.ship_l, class.ship_xl]"/>
+              <set_value name="$Section" exact="''"/>
+              <!-- Other ships keep their own, slower pace. -->
+              <do_if value="player.age ge $NextContacts">
+                <set_value name="$NextContacts" exact="player.age + 5s"/>
+                <set_value name="$Section" exact="'contacts'"/>
+                <raise_lua_event name="'galnet.map'" param="'contacts|b|'"/>
+                <find_ship name="$Ships" space="player.galaxy" multiple="true" isinliveview="true" trueowner="faction.player" negateownerfilter="true" masstraffic="false" docked="false" class="[class.ship_s, class.ship_m, class.ship_l, class.ship_xl]"/>
+              </do_if>
             </do_elseif>
             <do_elseif value="$Section == 'contacts' and not $Ships.count">
               <raise_lua_event name="'galnet.map'" param="'contacts|e|'"/>
@@ -104,7 +117,22 @@
               <do_all exact="[30, $Ships.count].min">
                 <set_value name="$Ship" exact="$Ships.{$Ships.count}"/>
                 <remove_value name="$Ships.{$Ships.count}"/>
-                <do_if value="@$Ship.isoperational and @$Ship.sector.exists and (if $Section == 'own' then $Ship.trueowner == faction.player else $Ship.isinliveview and $Ship.trueowner != faction.player and not @$Ship.dock.exists)">
+                <set_value name="$Station" exact="@$Ship.isclass.station"/>
+                <do_if value="$Section == 'own' and @$Ship.isoperational and @$Ship.sector.exists and $Ship.trueowner == faction.player and not @$Ship.isdeployable and not @$Ship.isunit">
+                  <set_value name="$Class" exact="if $Station then 'station' else if $Ship.isclass.ship_xl then 'xl' else if $Ship.isclass.ship_l then 'l' else if $Ship.isclass.ship_m then 'm' else 's'"/>
+                  <set_value name="$Purpose" exact="if $Station then '' else if $Ship.primarypurpose == purpose.trade then 'trade' else if $Ship.primarypurpose == purpose.mine then 'mine' else if $Ship.primarypurpose == purpose.fight then 'fight' else 'other'"/>
+                  <set_value name="$Shield" exact="if @$Ship.maxshield gt 0 then ($Ship.shieldpercentage)i else -1"/>
+                  <!-- Seconds since the last attack, or -1. -->
+                  <set_value name="$Hit" exact="if @$Ship.lastattacktime ge 0s then ((player.age - $Ship.lastattacktime) / 1s)i else -1"/>
+                  <set_value name="$Leader" exact="if @$Ship.commander.exists then $Ship.commander.idcode else ''"/>
+                  <set_value name="$Group" exact="if $Leader != '' then @$Ship.subordinategroupid else 0"/>
+                  <set_value name="$Job" exact="if $Leader != '' then @$Ship.assignment.name else ''"/>
+                  <set_value name="$Pilot" exact="if $Station then null else @$Ship.assignedpilot"/>
+                  <!-- The current order, the default behaviour, and 1 if the behaviour made the order. -->
+                  <set_value name="$Orders" exact="if $Station then '¦¦0' else '%s¦%s¦%s'.[@$Ship.order.id, @$Ship.defaultorder.id, if @$Ship.order.istemporary then 1 else 0]"/>
+                  <set_value name="$Rows" exact="'%s~¦%s¦%s¦%s¦%s¦%s¦%s¦%s¦%s¦%s¦%s¦%s¦%s¦%s¦%s¦%s¦%s¦%s¦%s\n'.[$Rows, $Ship.idcode, $Class, $Purpose, ($Ship.hullpercentage)i, $Shield, $Hit, $Leader, $Group, $Job, if @$Ship.dock.exists then 1 else 0, @$Pilot.command.value, @$Pilot.command.param.knownname, @$Pilot.commandaction.value, @$Pilot.commandaction.param.knownname, $Orders, $Ship.sector.knownname, @$Ship.fleet.name, $Ship.knownname]"/>
+                </do_if>
+                <do_if value="not $Station and @$Ship.isoperational and @$Ship.sector.exists and (if $Section == 'own' then $Ship.trueowner == faction.player else $Ship.isinliveview and $Ship.trueowner != faction.player and not @$Ship.dock.exists)">
                   <set_value name="$At" exact="$Ship.relativeposition.{$Ship.sector}"/>
                   <set_value name="$Size" exact="if $Ship.isclass.ship_xl then 'xl' else if $Ship.isclass.ship_l then 'l' else if $Ship.isclass.ship_m then 'm' else 's'"/>
                   <set_value name="$Role" exact="if $Ship.primarypurpose == purpose.trade then 'trade' else if $Ship.primarypurpose == purpose.mine then 'mine' else if $Ship.primarypurpose == purpose.fight then 'fight' else 'other'"/>

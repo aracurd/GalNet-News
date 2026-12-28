@@ -674,6 +674,7 @@ const ICONS = {
   Combat: 'M5 12a7 7 0 1 0 14 0a7 7 0 1 0-14 0M12 2v6M12 16v6M2 12h6M16 12h6',
   Economy: 'M4 20V11l5 3v-3l5 3V5h5v15zM8 17h2M13 17h2',
   Empire: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM12 8.500l3 5.500-3-1.200L9 14z',
+  Fleet: 'M12 4l5 9H7zM5 15h14l1 4H4z',
   Map: 'M8 4l4 2.300v4.600L8 13.200 4 10.900V6.300zM16 10.800l4 2.300v4.600L16 20l-4-2.300v-4.600z'
 }
 const icon = name => draw('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true'}, draw('path', {d: ICONS[name]}))
@@ -696,12 +697,14 @@ function mapNav() {
     const node = el('a', '', ...label)
     node.href = '/map'
     node.setAttribute('aria-current', 'page')
-    nav.append(node)
+    nav.append(node, fleetLink(nav === dock))
   }
 }
+// The fleet is a page of its own, so its link loads it.
+const fleetLink = docked => Object.assign(el('a', '', ...(docked ? [icon('Fleet')] : []), 'Fleet'), {href: '/fleet'})
 const dockMap = el('a', '', icon('Map'), 'Map')
 dockMap.href = '/map'
-$('dock').append(dockMap)
+$('dock').append(dockMap, fleetLink(true))
 function drawNav() {
   const chapter = chapterOf(state.layer), over = overlaid(), news = state.layer === 'reports' && !over
   for (const node of newsView.querySelectorAll('#chapters button,#dock button')) {
@@ -1555,7 +1558,7 @@ async function route(initial = false) {
 function switchView(event) {
   if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
   const link = event.target.closest('a[href]')
-  if (!link || link.origin !== location.origin) return
+  if (!link || link.origin !== location.origin || link.pathname === '/fleet') return
   event.preventDefault()
   history.pushState(null, '', link.href)
   route()

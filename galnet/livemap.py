@@ -109,17 +109,25 @@ def parse(payload):
                 surveyed=surveyed, truncated=cut)
 
 
-def snapshot():
+def latest():
+    """One consistent copy of the whole feed, or None without a running game."""
     try:
         with mmap.mmap(-1, CAPACITY, tagname=CHANNEL, access=mmap.ACCESS_READ) as page:
             for _ in range(3):
                 copy = read_page(page)
                 if copy:
-                    session, published, clock, payload = copy
-                    return dict(parse(payload), session=session, published=published, time=clock)
+                    return copy
     except (OSError, ValueError, struct.error):
         pass
     return None
+
+
+def snapshot():
+    copy = latest()
+    if not copy:
+        return None
+    session, published, clock, payload = copy
+    return dict(parse(payload), session=session, published=published, time=clock)
 
 
 def body():

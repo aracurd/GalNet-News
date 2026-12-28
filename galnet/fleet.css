@@ -1,0 +1,64 @@
+/* The fleet page. Colors, type, header and menu come from app.css. */
+:root{--shield:#5fb4e8;--hull:#c3cddb;--low:#ffa14a;--bad:#ff6b5e}
+body{height:100vh;height:100dvh;overflow:hidden}
+.top{flex:none;border-bottom:1px solid var(--line)}
+.low{color:var(--low)}
+.bad{color:var(--bad)}
+#notice{padding:2rem var(--pad);font-size:1.125rem;color:var(--muted)}
+#notice:empty{display:none}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#list,#ships{min-height:0;overflow-y:auto;padding-bottom:1rem;font-variant-numeric:tabular-nums}
+h3{position:sticky;z-index:1;top:0;padding:.45rem var(--pad);background:var(--bg);border-bottom:1px solid var(--edge);font-size:1.06rem;color:var(--muted)}
+.item{display:grid;grid-template-columns:1.5rem minmax(0,1fr) auto minmax(8.5rem,auto) 5.5rem;gap:.2rem 1rem;align-items:center;width:100%;min-height:3.2rem;padding:.35rem var(--pad);border-bottom:1px solid var(--row);line-height:1.3}
+.item:hover,.group:hover{background:#101824}
+.item[aria-pressed=true]{background:var(--picked);box-shadow:inset 3px 0 var(--gold)}
+.item:is(.low,.bad){color:inherit}
+svg.size{width:1.3rem;fill:var(--you)}
+.name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 1.06rem/1.25 var(--display);font-stretch:87.5%;color:var(--ink)}
+.name.low{color:var(--low)}
+.name.bad{color:var(--bad)}
+.name small{display:block;font-size:.94rem;font-weight:500;color:var(--muted)}
+.name small.bad{color:var(--bad)}
+.orders{display:flex;justify-content:flex-end;gap:.35rem;font-size:.94rem;color:var(--text)}
+.orders.failed{color:var(--low)}
+.orders i{width:28px;height:28px;background:var(--ink)}
+.orders .auto{background:var(--muted)}
+.orders .failed{background:var(--low)}
+.side{text-align:right;font-size:.94rem;white-space:nowrap}
+.side span{display:block}
+.duo i{display:block;height:5px;margin:4px 0;background:var(--line)}
+:is(.duo,.level) b{display:block;height:100%}
+#pane{display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--line)}
+#top{flex:none;padding:1.1rem 1.75rem .9rem;border-bottom:1px solid var(--edge)}
+#top h2{font-size:1.75rem;line-height:1.2;overflow-wrap:anywhere}
+#back{display:none;min-height:2.75rem;color:var(--text)}
+.sum{display:flex;flex-wrap:wrap;gap:.75rem 2.1rem;margin-top:.75rem;font-size:.94rem}
+.sum strong{display:block;font:600 1.6rem/1.15 var(--display);font-stretch:87.5%}
+.ship{display:grid;grid-template-columns:1.5rem minmax(0,1.2fr) auto minmax(0,1fr);gap:1rem;align-items:center;min-height:3.9rem;padding:.5rem 1.75rem;border-bottom:1px solid var(--row)}
+.level{display:grid;grid-template-columns:3rem minmax(0,1fr) 2.9rem;gap:.6rem;align-items:center;font-size:.94rem;line-height:1.35;color:var(--muted)}
+.level i{height:.5rem;background:var(--line)}
+.level span:last-child{text-align:right;color:var(--ink)}
+/* A group stands below its leader, and its ships below the group. */
+.group{display:grid;grid-template-columns:1.5rem minmax(0,1fr) auto 5.5rem;gap:1rem;align-items:center;width:calc(100% - 20px);min-height:2.9rem;margin-left:20px;padding:.35rem 1.75rem;background:#0e1622;border-bottom:1px solid var(--line)}
+.group strong{font-size:1.06rem;font-weight:600}
+.group svg{width:1rem;fill:none;stroke:var(--muted);stroke-width:3}
+.group[aria-expanded=true] svg{transform:rotate(90deg)}
+.group span span{margin-left:.6rem}
+.members{margin-left:40px}
+/* One pane at a time: the list, or what was picked from it. */
+@media(max-width:900px){
+  main{display:block;flex:1;min-height:0}
+  #list,#pane{height:100%;border:0}
+  main:not(.open) #pane,main.open #list{display:none}
+  #back{display:block}
+  .item{grid-template-columns:1.5rem minmax(0,1fr) auto 4rem;gap:.2rem .75rem}
+  .item .name{white-space:normal}
+  .item .orders{grid-area:1/3}
+  .item .side{grid-area:2/2/auto/4;display:flex;gap:.75rem;text-align:left}
+  .item .duo{grid-area:1/4}
+  #top,.ship,.group{padding-inline:var(--pad)}
+  .ship{grid-template-columns:1.5rem minmax(0,1fr) auto;gap:.4rem .75rem}
+  .ship>div:last-child{grid-column:2/-1}
+  .ship .name{white-space:normal}
+  .group{gap:.75rem;grid-template-columns:1rem minmax(0,1fr) auto 4rem}
+}

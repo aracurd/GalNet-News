@@ -60,6 +60,20 @@ class IconTests(unittest.TestCase):
         self.assertEqual(size, (12 * 128, 128))
         self.assertEqual((list(data[1:3]), list(data[1 + 256:3 + 256])), ([90, 255], [200, 128]))
 
+    def test_orders_with_names_from_mods(self):
+        small = dds(bytes((0, 90, 0, 255)) * icons.SMALL ** 2, side=icons.SMALL)
+        listed = b'<icon name="order_wait" texture="assets\\ui\\order_wait.tga" height="32"><icon name="order_Rest" texture="assets\\ui\\order_wait.tga"/>'
+        with tempfile.TemporaryDirectory() as folder:
+            game(folder, {"01": [("assets/textures/ui/order/order_wait.gz", gzip.compress(small)), ("libraries/icons.xml", listed)]})
+            packed, loose = Path(folder) / "extensions/a", Path(folder) / "extensions/b/libraries"
+            packed.mkdir(parents=True)
+            loose.mkdir(parents=True)
+            game(packed, {"ext_01": [("aiscripts/x.xml", b"text"), ("libraries/icons.xml", listed.replace(b"Rest", b"nap"))]})
+            (loose / "icons.xml").write_bytes(b'<icon name="order_own" texture="extensions\\b\\own.tga"/><icon name="order_sit" texture="order_wait"/>')
+            sheet, index = icons.build_orders(folder)
+        self.assertEqual(list(pixels(sheet)[1][1:3]), [255, 90])
+        self.assertEqual(json.loads(index), dict(side=32, icons=dict.fromkeys(("order_wait", "order_rest", "order_nap", "order_sit"), [0, 0])))
+
     def test_unreadable_game(self):
         for bad in (dds(b"", side=64), dds(b"", masks=(16, 0, 0, 0, 0)), b"\0" * 200):
             with self.assertRaises(ValueError):
