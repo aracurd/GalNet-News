@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {arrange, attacked, average, clock, doing, groupsOf, raids, signs, tone} from './fleet.mjs'
+import {arrange, attacked, average, clock, doing, endangered, groupsOf, raids, signs, tone} from './fleet.mjs'
 
 const item = (id, extra = {}) => ({id, name: id, size: 's', role: 'fight', hull: 100, shield: 100, hit: null, leader: '', group: 0, job: '', docked: false, command: '', action: '', ...extra})
 
@@ -49,6 +49,12 @@ test('raises one alarm for each attack', () => {
   assert.deepEqual(at(1), ['LEAD', ''])
   assert.deepEqual(at(61), ['', ''])
   assert.deepEqual(at(1), ['LEAD', 'LEAD'])
+})
+
+test('marks an attacked ship and every leader above it', () => {
+  const ids = (...items) => [...endangered(items)].join()
+  assert.equal(ids(item('LEAD'), item('WING', {leader: 'LEAD'}), item('DEEP', {leader: 'WING', hit: 3}), item('SAFE', {leader: 'LEAD', hit: 40})), 'DEEP,WING,LEAD')
+  assert.equal(ids(item('A', {leader: 'B', hit: 1}), item('B', {leader: 'A'}), item('LOST', {leader: 'GONE', hit: 1})), 'A,B,LOST')
 })
 
 test('sorts fleets by their own names', () => {

@@ -7,7 +7,6 @@ const close = document.createElement('button')
 box.id = 'alarm'
 box.hidden = true
 box.setAttribute('role', 'alert')
-link.href = '/fleet'
 link.append(title, text)
 close.textContent = '×'
 close.setAttribute('aria-label', 'Dismiss until the next attack')
@@ -31,6 +30,7 @@ async function poll() {
       shown = now.filter(entry => !dismissed.has(entry.head.id))
       if (shown.length) {
         const [{head, ships}] = shown
+        link.href = head.size === 'station' ? '/fleet#stations' : '/fleet'
         put(title, label(shown[0]) + ' under attack')
         put(text, 'Lowest hull ' + Math.min(...[head, ...ships].map(ship => ship.hull)) + '% · ' + head.sector + (shown.length > 1 ? ' · and ' + (shown.length - 1) + ' more' : ''))
       }

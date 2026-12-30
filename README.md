@@ -46,12 +46,12 @@ These screenshots show GalNet News 1.16 replaying recorded game data. Select any
 
 ### Your fleets and stations
 
-**Fleet** follows your own ships and stations live. If one of your fleets comes under attack, the page selects it, and the other pages show a warning. These screenshots come from a running game.
+**Fleet** follows your own ships and stations live. If one of your fleets comes under attack, the page highlights it and the ship under fire, and the other pages show a warning. The checklist button above the list lets you select several fleets and see them together. **Stations** has its own page. These screenshots come from a running game.
 
 | Fleet health | Station production |
 | --- | --- |
 | [![Fleet 1 with two groups, shield and hull bars and order icons. Three of its five ships are damaged](design/screenshots/fleet.png)](design/screenshots/fleet.png) | [![Fate Refined Goods Complex I with its wares, stock levels and running production lines](design/screenshots/station.png)](design/screenshots/station.png) |
-| Find damaged ships and see what each one is doing. Select a group to collapse it. | Follow wares from resources to products and see what holds a line up. |
+| Find damaged ships and see what each one is doing. Select a group to collapse it, show its ships as cards, or turn on compact mode in the top bar to fit more on the screen. | Follow wares from resources to products and see what holds a line up. |
 | **Station ships** | **Station construction** |
 | [![Seven miners and two traders that work for Bright Promise Refined Goods Complex III](design/screenshots/station-ships.png)](design/screenshots/station-ships.png) | [![Hatikvah’s Choice I Scrap Processing Factory I waiting for Claytronics and Hull Parts, with 23 of 32 modules built](design/screenshots/station-build.png)](design/screenshots/station-build.png) |
 | Check the miners and traders that work for a station. | See which modules are planned and which resources the current one still needs. |
