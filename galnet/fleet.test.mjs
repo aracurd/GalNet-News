@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {arrange, attacked, average, civil, clock, doing, endangered, fortresses, groupsOf, raids, signs, tone} from './fleet.mjs'
+import {arrange, attacked, average, civil, clock, doing, endangered, fortresses, groupsOf, raids, remembered, signs, tone} from './fleet.mjs'
 
 const item = (id, extra = {}) => ({id, name: id, size: 's', role: 'fight', hull: 100, shield: 100, hit: null, leader: '', group: 0, job: '', docked: false, command: '', action: '', ...extra})
 
@@ -67,6 +67,11 @@ test('hides defence platforms unless they are attacked', () => {
   assert.equal(ids(entry('MINE'), entry('FORT'), entry('WALL', {hit: 2})), 'MINE,WALL')
   assert.equal(ids(entry('MINE'), entry('FORT', {}, item('SHIP', {hit: 2}))), 'MINE,FORT')
   assert.equal(ids(entry('FORT')), 'FORT')
+})
+
+test('reads the stored selection and ignores a broken one', () => {
+  assert.deepEqual(remembered('{"many":true,"picked":"B","picks":["A","B"]}'), {many: true, picked: 'B', picks: ['A', 'B']})
+  for (const text of [null, '', '{', 'null', '5', '{"picks":7}']) assert.deepEqual(remembered(text), {many: false, picked: null, picks: []})
 })
 
 test('sorts fleets by their own names', () => {

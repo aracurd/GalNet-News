@@ -76,6 +76,16 @@ export function civil(entries, platforms) {
   return kept.length ? kept : entries
 }
 
+/** The stored selection of fleets. Anything unreadable counts as none. */
+export function remembered(text) {
+  try {
+    const {many, picked, picks} = JSON.parse(text)
+    return {many: many === true, picked: picked ?? null, picks: Array.isArray(picks) ? picks : []}
+  } catch {
+    return {many: false, picked: null, picks: []}
+  }
+}
+
 export function groupsOf(ships) {
   const groups = new Map()
   for (const ship of ships) {
@@ -152,7 +162,7 @@ function start() {
   Promise.all([fetch('/orders.json').then(answer => answer.json()), picture.decode()])
     .then(([index]) => { art = {...index, width: picture.naturalWidth}; draw() }, () => { /* Without the game's artwork the words stay. */ })
   const KEY = 'galnet.fleet.closed'
-  const DENSE = 'galnet.fleet.compact', CARDS = 'galnet.fleet.cards', CIVIL = 'galnet.fleet.civil', KINDS = 'galnet.fleet.kinds'
+  const DENSE = 'galnet.fleet.compact', CARDS = 'galnet.fleet.cards', CIVIL = 'galnet.fleet.civil', KINDS = 'galnet.fleet.kinds', PICKS = 'galnet.fleet.picks'
   const keep = (key, on) => { try { localStorage.setItem(key, on ? '1' : '') } catch { /* Lasts until the page closes. */ } }
   let cards = true, filtered = true, kinds = null, mapped = false, place = location.hash === '#stations' ? '#stations' : '#ships'
   let closed = new Set(), danger = new Set(), picked = null, frame = null, sites = null, held = false, failures = 0, polls = 0
@@ -275,6 +285,11 @@ function start() {
       return [head, ...(open ? [el('div', 'members', cards ? [deck(g.ships), ...g.ships.flatMap(ship => groups(ship, below, path))] : g.ships.flatMap(ship => [shipRow(ship), ...groups(ship, below, path)]))] : [])]
     })
   }
+  // Saved only when the reader chooses, so a fleet that is missing for now is found again later.
+  const remember = () => {
+    if (place !== '#ships') return
+    try { localStorage.setItem(PICKS, JSON.stringify({many, picked, picks: [...picks]})) } catch { /* Lasts until the page closes. */ }
+  }
   // Adds a fleet to the pane or takes it out. The last one stays.
   function toggle(id) {
     if (!picks.has(id)) {
@@ -320,10 +335,10 @@ function start() {
     if (!entries.length) return
     const focus = document.activeElement?.dataset?.key
     danger = endangered(items)
-    const entry = entries.find(e => e.head.id === picked) ?? entries[0]
-    if (entry.head.id !== picked) $('main').classList.remove('open')
-    const several = many && !bases, crowd = several ? entries.filter(e => picks.has(e.head.id)) : []
+    const several = many && !bases && innerWidth > 900, crowd = several ? entries.filter(e => picks.has(e.head.id)) : []
+    const last = entries.find(e => e.head.id === picked), entry = crowd.includes(last) ? last : crowd[0] ?? last ?? entries[0]
     if (!crowd.length) crowd.push(entry)
+    if (entry.head.id !== picked) $('main').classList.remove('open')
     $('list').classList.toggle('many', several)
     const chooser = () => {
       const node = act('many', el('button', '', drawing('M3 6.500l2.500 2.500L10 4M3 16.500l2.500 2.500L10 14M13 7h8M13 17h8')), () => {
@@ -331,6 +346,7 @@ function start() {
         picks.clear()
         picks.add(entry.head.id)
         picked = entry.head.id
+        remember()
       })
       node.title = 'Select several'
       node.setAttribute('aria-label', node.title)
@@ -356,8 +372,13 @@ function start() {
         el('span', 'name', fleet && head.fleet ? el('small', '', head.fleet) : null, title(head)), orders(head),
         el('span', 'side', el('span', '', head.sector), station && !e.ships.length && !attacked(head) && head.hull >= LOW ? el('span', 'muted', 'No ships') : state(station && e.ships.length && !attacked(head) && head.hull >= LOW ? e.ships : all)),
         duo(station ? e.ships : all)), () => {
-        if (several) toggle(head.id)
-        else open(head.id)
+        if (several) {
+          // Fleets that no longer exist must not count as the last one.
+          for (const id of picks) if (!entries.some(e => e.head.id === id)) picks.delete(id)
+          if (!picks.size) picks.add(entry.head.id)
+          toggle(head.id)
+        } else open(head.id)
+        remember()
         $('main').classList.add('open')
       })
       node.setAttribute('aria-pressed', crowd.includes(e))
@@ -404,6 +425,13 @@ function start() {
   })
   // Ships and stations are two views of this page, each with its own open entry.
   const chosen = {}
+  try {
+    const saved = remembered(localStorage.getItem(PICKS))
+    many = saved.many
+    for (const id of saved.picks) picks.add(id)
+    chosen['#ships'] = saved.picked
+    if (place === '#ships') picked = saved.picked
+  } catch { /* Storage can be off. */ }
   addEventListener('hashchange', () => {
     chosen[place] = picked
     place = location.hash === '#stations' ? '#stations' : '#ships'
