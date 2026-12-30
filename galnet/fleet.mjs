@@ -112,9 +112,9 @@ function start() {
     station: 'M12 1 22 6.5V17.5L12 23 2 17.5V6.5zM12 6 6.5 9v6L12 18l5.5-3V9z', cargo: 'M4 4h16v16l-8-4-8 4z'}
   const PIXELS = 64  // Sharp at the largest size on a dense screen.
   let game = null
-  // The game's icon for the ship's class. Stations, and ships without the game's artwork, keep simple shapes.
+  // The game's icon for the ship's class or the station's kind. Without the game's artwork, simple shapes stay.
   const icon = i => {
-    const name = i.size === 'station' ? null : game?.of({...i, kind: 'ship'})
+    const name = game?.of(i.size === 'station' ? {name: i.name, kind: fortresses([i]).size ? 'defence' : 'factory', ...kinds?.get(i.id)} : {...i, kind: 'ship'})
     if (!name) return shape(i)
     const node = el('canvas', 'size')
     node.width = node.height = PIXELS
@@ -152,9 +152,9 @@ function start() {
   Promise.all([fetch('/orders.json').then(answer => answer.json()), picture.decode()])
     .then(([index]) => { art = {...index, width: picture.naturalWidth}; draw() }, () => { /* Without the game's artwork the words stay. */ })
   const KEY = 'galnet.fleet.closed'
-  const DENSE = 'galnet.fleet.compact', CARDS = 'galnet.fleet.cards', CIVIL = 'galnet.fleet.civil', FORTS = 'galnet.fleet.platforms'
+  const DENSE = 'galnet.fleet.compact', CARDS = 'galnet.fleet.cards', CIVIL = 'galnet.fleet.civil', KINDS = 'galnet.fleet.kinds'
   const keep = (key, on) => { try { localStorage.setItem(key, on ? '1' : '') } catch { /* Lasts until the page closes. */ } }
-  let cards = true, filtered = true, platforms = null, mapped = false, place = location.hash === '#stations' ? '#stations' : '#ships'
+  let cards = true, filtered = true, kinds = null, mapped = false, place = location.hash === '#stations' ? '#stations' : '#ships'
   let closed = new Set(), danger = new Set(), picked = null, frame = null, sites = null, held = false, failures = 0, polls = 0
   let many = false, added = null  // Several fleets share the pane; `added` is scrolled into view once.
   const picks = new Set()
@@ -301,8 +301,9 @@ function start() {
   }
   function draw() {
     const items = frame?.fleet?.items ?? [], bases = place === '#stations'
+    const platforms = kinds ? new Set([...kinds].filter(([, s]) => s.kind === 'defence').map(([id]) => id)) : fortresses(items)
     const {below, sections: every} = arrange(items), mine = ([, list]) => (list[0].head.size === 'station') === bases
-    const sections = every.filter(mine).map(([name, list]) => [name, bases && filtered ? civil(list, platforms ?? fortresses(items)) : list]), entries = sections.flatMap(([, list]) => list)
+    const sections = every.filter(mine).map(([name, list]) => [name, bases && filtered ? civil(list, platforms) : list]), entries = sections.flatMap(([, list]) => list)
     const alarm = every.filter(section => !mine(section)).some(([, list]) => list.some(e => [e.head, ...e.ships].some(attacked)))
     document.title = 'GalNet News · ' + (bases ? 'Stations' : 'Fleet')
     for (const link of document.querySelectorAll('nav a[href^="/fleet#"]')) {
@@ -345,7 +346,7 @@ function start() {
       node.title = 'Hide defence platforms'
       node.setAttribute('aria-label', node.title)
       node.setAttribute('aria-pressed', filtered)
-      const note = !filtered ? '' : hidden === 1 ? '1 platform hidden' : hidden ? hidden + ' platforms hidden' : platforms ? '' : 'Station types load once the game runs'
+      const note = !filtered ? '' : hidden === 1 ? '1 platform hidden' : hidden ? hidden + ' platforms hidden' : kinds ? '' : 'Station types load once the game runs'
       return el('span', 'filter', note && el('small', '', note), node)
     }
     $('list').replaceChildren(...sections.flatMap(([name, list], n) => [el('h3', '', name, n ? null : bases ? filter() : chooser()), ...list.map(e => {
@@ -392,8 +393,8 @@ function start() {
   try { cards = localStorage.getItem(CARDS) !== '' } catch { /* Storage can be off. */ }
   try {
     filtered = localStorage.getItem(CIVIL) !== ''
-    const known = JSON.parse(localStorage.getItem(FORTS))
-    if (known) platforms = new Set(known)
+    const known = JSON.parse(localStorage.getItem(KINDS))
+    if (known) kinds = new Map(known)
   } catch { /* Storage can be off. */ }
   $('dense').addEventListener('click', () => {
     const on = $('dense').getAttribute('aria-pressed') !== 'true'
@@ -427,8 +428,8 @@ function start() {
           const map = await fetch('/map/live', {cache: 'no-store', signal: AbortSignal.timeout(8000)}).then(reply => reply.json()).catch(() => null)
           if (map?.stations?.length) {
             mapped = true
-            platforms = new Set(map.stations.filter(s => s.stance === 'own' && s.kind === 'defence').map(s => s.id))
-            try { localStorage.setItem(FORTS, JSON.stringify([...platforms])) } catch { /* Lasts until the page closes. */ }
+            kinds = new Map(map.stations.filter(s => s.stance === 'own').map(({id, kind, icon, group, hq}) => [id, {kind, icon, group, hq}]))
+            try { localStorage.setItem(KINDS, JSON.stringify([...kinds])) } catch { /* Lasts until the page closes. */ }
           }
         }
         // A station is read every 15 seconds, so asking less often loses nothing.

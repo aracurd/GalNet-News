@@ -15,6 +15,7 @@ h3{position:sticky;z-index:1;top:0;padding:.45rem var(--pad);background:var(--bg
 .item:is(.low,.bad){color:inherit}
 svg.size{width:1.3rem;fill:var(--you)}
 canvas.size{width:1.6rem;margin:-.05rem}
+.site canvas.size{width:2.2rem;margin:-.35rem}
 .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 1.06rem/1.25 var(--display);font-stretch:87.5%;color:var(--ink)}
 .name.low{color:var(--low)}
 .name.bad{color:var(--bad)}
