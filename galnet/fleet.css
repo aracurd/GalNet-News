@@ -15,6 +15,7 @@ h3{position:sticky;z-index:1;top:0;padding:.45rem var(--pad);background:var(--bg
 .item:is(.low,.bad){color:inherit}
 svg.size{width:1.3rem;fill:var(--you)}
 canvas.size{width:1.6rem;margin:-.05rem}
+.site canvas.size{width:2.2rem;margin:-.35rem}
 .name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 1.06rem/1.25 var(--display);font-stretch:87.5%;color:var(--ink)}
 .name.low{color:var(--low)}
 .name.bad{color:var(--bad)}
@@ -50,6 +51,7 @@ canvas.size{width:1.6rem;margin:-.05rem}
 /* Several fleets in one pane: each has a heading that stays in view while its ships scroll. */
 h3{display:flex;align-items:center;justify-content:space-between}
 h3 button{display:grid;place-items:center;min-width:2.9rem;min-height:2.6rem;border:1px solid var(--edge);color:var(--text)}
+.filter{display:flex;align-items:center;gap:.8rem}
 #dense svg,h3 svg{width:1.4rem;fill:none;stroke:currentColor;stroke-width:2.2}
 h3 button[aria-pressed=true]{background:var(--picked);border-color:var(--gold);color:#fff}
 .many .item{position:relative;padding-left:calc(var(--pad) + 2rem)}
@@ -139,7 +141,7 @@ html:not(.compact) .tile{padding:.7rem .85rem;font-size:.94rem}
   #list,#pane{height:100%;border:0}
   main:not(.open) #pane,main.open #list{display:none}
   #back{display:block}
-  h3 button{display:none}
+  h3 [data-key=many]{display:none}
   .item{grid-template-columns:1.5rem minmax(0,1fr) auto 4rem;gap:.2rem .75rem}
   .item .name{white-space:normal}
   .item .orders{grid-area:1/3}

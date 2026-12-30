@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {arrange, attacked, average, clock, doing, endangered, groupsOf, raids, signs, tone} from './fleet.mjs'
+import {arrange, attacked, average, civil, clock, doing, endangered, fortresses, groupsOf, raids, remembered, signs, tone} from './fleet.mjs'
 
 const item = (id, extra = {}) => ({id, name: id, size: 's', role: 'fight', hull: 100, shield: 100, hit: null, leader: '', group: 0, job: '', docked: false, command: '', action: '', ...extra})
 
@@ -55,6 +55,23 @@ test('marks an attacked ship and every leader above it', () => {
   const ids = (...items) => [...endangered(items)].join()
   assert.equal(ids(item('LEAD'), item('WING', {leader: 'LEAD'}), item('DEEP', {leader: 'WING', hit: 3}), item('SAFE', {leader: 'LEAD', hit: 40})), 'DEEP,WING,LEAD')
   assert.equal(ids(item('A', {leader: 'B', hit: 1}), item('B', {leader: 'A'}), item('LOST', {leader: 'GONE', hit: 1})), 'A,B,LOST')
+})
+
+test('knows defence platforms by name until the game tells', () => {
+  const station = (id, name) => item(id, {size: 'station', name})
+  assert.deepEqual([...fortresses([station('A', 'Fate Defence Platform I'), station('B', 'Defense Platform'), station('C', 'Fate High Tech Factory I'), item('D', {name: 'Defence Platform'})])], ['A', 'B'])
+})
+
+test('hides defence platforms unless they are attacked', () => {
+  const entry = (id, extra, ...ships) => ({head: item(id, {size: 'station', ...extra}), ships}), ids = (...list) => civil(list, new Set(['FORT', 'WALL'])).map(e => e.head.id).join()
+  assert.equal(ids(entry('MINE'), entry('FORT'), entry('WALL', {hit: 2})), 'MINE,WALL')
+  assert.equal(ids(entry('MINE'), entry('FORT', {}, item('SHIP', {hit: 2}))), 'MINE,FORT')
+  assert.equal(ids(entry('FORT')), 'FORT')
+})
+
+test('reads the stored selection and ignores a broken one', () => {
+  assert.deepEqual(remembered('{"many":true,"picked":"B","picks":["A","B"]}'), {many: true, picked: 'B', picks: ['A', 'B']})
+  for (const text of [null, '', '{', 'null', '5', '{"picks":7}']) assert.deepEqual(remembered(text), {many: false, picked: null, picks: []})
 })
 
 test('sorts fleets by their own names', () => {
