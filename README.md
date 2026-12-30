@@ -46,7 +46,7 @@ These screenshots show GalNet News 1.16 replaying recorded game data. Select any
 
 ### Your fleets and stations
 
-**Fleet** follows your own ships and stations live. If one of your fleets comes under attack, the page highlights it and the ship under fire, and the other pages show a warning. The checklist button above the list lets you select several fleets and see them together. **Stations** has its own page. These screenshots come from a running game.
+**Fleet** follows your own ships and stations live. If one of your fleets comes under attack, the page highlights it and the ship under fire, and the other pages show a warning. The checklist button above the list lets you select several fleets and see them together. **Stations** has its own page. It leaves out defence platforms until you press the shield button. These screenshots come from a running game.
 
 | Fleet health | Station production |
 | --- | --- |

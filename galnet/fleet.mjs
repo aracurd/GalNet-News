@@ -67,6 +67,15 @@ export function arrange(items) {
   ].filter(([, list]) => list.length)}
 }
 
+/** Defence platforms by their English default name. Stands in until the game has told the kind of each station. */
+export const fortresses = items => new Set(items.filter(i => i.size === 'station' && /defen[cs]e platform/i.test(i.name)).map(i => i.id))
+
+/** Stations without the defence platforms, except those under attack. Platforms stay when there is nothing else to show. */
+export function civil(entries, platforms) {
+  const kept = entries.filter(e => !platforms.has(e.head.id) || [e.head, ...e.ships].some(attacked))
+  return kept.length ? kept : entries
+}
+
 export function groupsOf(ships) {
   const groups = new Map()
   for (const ship of ships) {
@@ -143,9 +152,9 @@ function start() {
   Promise.all([fetch('/orders.json').then(answer => answer.json()), picture.decode()])
     .then(([index]) => { art = {...index, width: picture.naturalWidth}; draw() }, () => { /* Without the game's artwork the words stay. */ })
   const KEY = 'galnet.fleet.closed'
-  const DENSE = 'galnet.fleet.compact', CARDS = 'galnet.fleet.cards'
+  const DENSE = 'galnet.fleet.compact', CARDS = 'galnet.fleet.cards', CIVIL = 'galnet.fleet.civil', FORTS = 'galnet.fleet.platforms'
   const keep = (key, on) => { try { localStorage.setItem(key, on ? '1' : '') } catch { /* Lasts until the page closes. */ } }
-  let cards = true,place = location.hash === '#stations' ? '#stations' : '#ships'
+  let cards = true, filtered = true, platforms = null, mapped = false, place = location.hash === '#stations' ? '#stations' : '#ships'
   let closed = new Set(), danger = new Set(), picked = null, frame = null, sites = null, held = false, failures = 0, polls = 0
   let many = false, added = null  // Several fleets share the pane; `added` is scrolled into view once.
   const picks = new Set()
@@ -293,7 +302,7 @@ function start() {
   function draw() {
     const items = frame?.fleet?.items ?? [], bases = place === '#stations'
     const {below, sections: every} = arrange(items), mine = ([, list]) => (list[0].head.size === 'station') === bases
-    const sections = every.filter(mine), entries = sections.flatMap(([, list]) => list)
+    const sections = every.filter(mine).map(([name, list]) => [name, bases && filtered ? civil(list, platforms ?? fortresses(items)) : list]), entries = sections.flatMap(([, list]) => list)
     const alarm = every.filter(section => !mine(section)).some(([, list]) => list.some(e => [e.head, ...e.ships].some(attacked)))
     document.title = 'GalNet News · ' + (bases ? 'Stations' : 'Fleet')
     for (const link of document.querySelectorAll('nav a[href^="/fleet#"]')) {
@@ -327,7 +336,19 @@ function start() {
       node.setAttribute('aria-pressed', many)
       return node
     }
-    $('list').replaceChildren(...sections.flatMap(([name, list], n) => [el('h3', '', name, n || bases ? null : chooser()), ...list.map(e => {
+    const owned = bases ? every.find(mine)[1] : [], hidden = owned.length - entries.length
+    const filter = () => {
+      const node = act('civil', el('button', '', drawing('M12 3l7 2.500v6c0 4.500-3 7.500-7 9.500-4-2-7-5-7-9.500v-6zM3 3l18 18')), () => {
+        filtered = !filtered
+        keep(CIVIL, filtered)
+      })
+      node.title = 'Hide defence platforms'
+      node.setAttribute('aria-label', node.title)
+      node.setAttribute('aria-pressed', filtered)
+      const note = !filtered ? '' : hidden === 1 ? '1 platform hidden' : hidden ? hidden + ' platforms hidden' : platforms ? '' : 'Station types load once the game runs'
+      return el('span', 'filter', note && el('small', '', note), node)
+    }
+    $('list').replaceChildren(...sections.flatMap(([name, list], n) => [el('h3', '', name, n ? null : bases ? filter() : chooser()), ...list.map(e => {
       const {head} = e, station = head.size === 'station', all = [head, ...e.ships], fleet = !station && e.ships.length
       const reading = station && sites?.stations[head.id]
       const node = act('i' + head.id, reading ? siteRow(e, reading) : el('button', 'item ' + (all.some(attacked) ? 'raid' : tone(worst(all))), icon(head),
@@ -369,6 +390,11 @@ function start() {
   }
   try { compact(localStorage.getItem(DENSE) === '1') } catch { /* Storage can be off. */ }
   try { cards = localStorage.getItem(CARDS) !== '' } catch { /* Storage can be off. */ }
+  try {
+    filtered = localStorage.getItem(CIVIL) !== ''
+    const known = JSON.parse(localStorage.getItem(FORTS))
+    if (known) platforms = new Set(known)
+  } catch { /* Storage can be off. */ }
   $('dense').addEventListener('click', () => {
     const on = $('dense').getAttribute('aria-pressed') !== 'true'
     compact(on)
@@ -395,8 +421,19 @@ function start() {
         if (!answer.ok) throw new Error(answer.status)
         frame = await answer.json()
         failures = 0
+        // The map knows what kind of station each one is. That answer is large and rarely changes.
+        // After a save loads it lists no stations until the game has run for a while. Until then the last known kinds stay.
+        if (mapped ? place === '#stations' && polls % 30 === 0 : polls % 3 === 0) {
+          const map = await fetch('/map/live', {cache: 'no-store', signal: AbortSignal.timeout(8000)}).then(reply => reply.json()).catch(() => null)
+          if (map?.stations?.length) {
+            mapped = true
+            platforms = new Set(map.stations.filter(s => s.stance === 'own' && s.kind === 'defence').map(s => s.id))
+            try { localStorage.setItem(FORTS, JSON.stringify([...platforms])) } catch { /* Lasts until the page closes. */ }
+          }
+        }
         // A station is read every 15 seconds, so asking less often loses nothing.
-        if (!sites || polls++ % 3 === 0) sites = await fetch('/fleet/stations', {cache: 'no-store', signal: AbortSignal.timeout(8000)}).then(reply => reply.json()).catch(() => sites)
+        if (!sites || polls % 3 === 0) sites = await fetch('/fleet/stations', {cache: 'no-store', signal: AbortSignal.timeout(8000)}).then(reply => reply.json()).catch(() => sites)
+        polls++
       } catch {
         failures++
       }
