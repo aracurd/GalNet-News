@@ -676,6 +676,7 @@ const ICONS = {
   Economy: 'M4 20V11l5 3v-3l5 3V5h5v15zM8 17h2M13 17h2',
   Empire: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM12 8.500l3 5.500-3-1.200L9 14z',
   Fleet: 'M12 4l5 9H7zM5 15h14l1 4H4z',
+  Stations: 'M12 2l9 5v10l-9 5-9-5V7zM12 7.500L7.500 10v4.500L12 17l4.500-2.500V10z',
   Map: 'M8 4l4 2.300v4.600L8 13.200 4 10.900V6.300zM16 10.800l4 2.300v4.600L16 20l-4-2.300v-4.600z'
 }
 const icon = name => draw('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true'}, draw('path', {d: ICONS[name]}))
@@ -698,14 +699,14 @@ function mapNav() {
     const node = el('a', '', ...label)
     node.href = '/map'
     node.setAttribute('aria-current', 'page')
-    nav.append(node, fleetLink(nav === dock))
+    nav.append(node, ...fleetLinks(nav === dock))
   }
 }
-// The fleet is a page of its own, so its link loads it.
-const fleetLink = docked => Object.assign(el('a', '', ...(docked ? [icon('Fleet')] : []), 'Fleet'), {href: '/fleet'})
+// Ships and stations share a page of their own, so their links load it.
+const fleetLinks = docked => [['Fleet', '/fleet'], ['Stations', '/fleet#stations']].map(([name, href]) => Object.assign(el('a', '', ...(docked ? [icon(name)] : []), name), {href}))
 const dockMap = el('a', '', icon('Map'), 'Map')
 dockMap.href = '/map'
-$('dock').append(dockMap, fleetLink(true))
+$('dock').append(dockMap, ...fleetLinks(true))
 function drawNav() {
   const chapter = chapterOf(state.layer), over = overlaid(), news = state.layer === 'reports' && !over
   for (const node of newsView.querySelectorAll('#chapters button,#dock button')) {

@@ -1,4 +1,5 @@
 // The player's stations, fleets and ships with their health and current action. Read-only.
+import {loadIcons} from './icons.mjs'
 import {TABS, building, rate, stationPage, status} from './station.mjs'
 
 const GROUPS = ['No group', 'Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa']
@@ -24,6 +25,13 @@ export function signs(item) {
   if (order) list.push([order, item.failed ? 'failed' : item.passing || order === behaviour ? 'auto' : ''])
   if (docked && order !== 'dockat') list.push(['dockat', ''])
   return list
+}
+
+/** Ids of everything under attack and of all its leaders, so that a warning shows at every level of the fleet. */
+export function endangered(items) {
+  const byId = new Map(items.map(i => [i.id, i])), ids = new Set()
+  for (let item of items.filter(attacked)) for (; item && !ids.has(item.id); item = byId.get(item.leader)) ids.add(item.id)
+  return ids
 }
 
 export const label = e => e.ships.length && e.head.fleet || e.head.name
@@ -93,7 +101,21 @@ function start() {
   }
   const SHAPES = {s: 'M12 5 21 19H3z', m: 'M12 3 20 13H4zM4 15h16v4H4z', l: 'M12 1 19 9H5zM5 11h14l2 4H3zM3 17h18v4H3z',
     station: 'M12 1 22 6.5V17.5L12 23 2 17.5V6.5zM12 6 6.5 9v6L12 18l5.5-3V9z', cargo: 'M4 4h16v16l-8-4-8 4z'}
-  const icon = i => drawing(['trade', 'mine'].includes(i.role) ? SHAPES.cargo : SHAPES[i.size === 'xl' ? 'l' : i.size], 'size')
+  const PIXELS = 64  // Sharp at the largest size on a dense screen.
+  let game = null
+  // The game's icon for the ship's class. Stations, and ships without the game's artwork, keep simple shapes.
+  const icon = i => {
+    const name = i.size === 'station' ? null : game?.of({...i, kind: 'ship'})
+    if (!name) return shape(i)
+    const node = el('canvas', 'size')
+    node.width = node.height = PIXELS
+    node.setAttribute('aria-hidden', 'true')
+    node.getContext('2d').drawImage(game.tinted(name, YOU, PIXELS), 0, 0)
+    return node
+  }
+  const YOU = getComputedStyle(document.documentElement).getPropertyValue('--you').trim()
+  loadIcons().then(found => { game = found; draw() })
+  const shape = i => drawing(['trade', 'mine'].includes(i.role) ? SHAPES.cargo : SHAPES[i.size === 'xl' ? 'l' : i.size], 'size')
   const fill = (value, color) => {
     const track = el('i', ''), bar = el('b', '')
     bar.style.width = (value ?? 0) + '%'
@@ -121,8 +143,12 @@ function start() {
   Promise.all([fetch('/orders.json').then(answer => answer.json()), picture.decode()])
     .then(([index]) => { art = {...index, width: picture.naturalWidth}; draw() }, () => { /* Without the game's artwork the words stay. */ })
   const KEY = 'galnet.fleet.closed'
-  const known = new Set()
-  let closed = new Set(), picked = null, frame = null, sites = null, held = false, failures = 0, polls = 0
+  const DENSE = 'galnet.fleet.compact', CARDS = 'galnet.fleet.cards'
+  const keep = (key, on) => { try { localStorage.setItem(key, on ? '1' : '') } catch { /* Lasts until the page closes. */ } }
+  let cards = true,place = location.hash === '#stations' ? '#stations' : '#ships'
+  let closed = new Set(), danger = new Set(), picked = null, frame = null, sites = null, held = false, failures = 0, polls = 0
+  let many = false, added = null  // Several fleets share the pane; `added` is scrolled into view once.
+  const picks = new Set()
   // What the reader chose on the open station. Another station starts at its overview.
   let tab = TABS[0], view = {}, shown = ''
   const open = id => {
@@ -155,13 +181,49 @@ function start() {
   }
   const page = stationPage({el, act})
   function shipRow(ship) {
-    return el('div', 'ship', icon(ship),
+    return el('div', 'ship' + (attacked(ship) ? ' raid' : ''), icon(ship),
       el('div', 'name ' + tone(ship.hull), title(ship), attacked(ship) ? el('small', 'bad', 'Under attack') : null), orders(ship),
       el('div', '', bar('Shield', ship.shield, 'var(--shield)'), bar('Hull', ship.hull, hullColor(ship.hull))))
   }
+  // Code, health, place and order of one ship. The full name is the tooltip.
+  function shipCard(ship) {
+    const line = (label, value, color) => {
+      const node = el('div', 'gauge', fill(value, color), el('small', '', value == null ? '–' : value + '%'))
+      node.setAttribute('role', 'img')
+      node.setAttribute('aria-label', label + ' ' + (value == null ? 'unknown' : value + '%'))
+      return node
+    }
+    const node = el('div', 'tile' + (attacked(ship) ? ' raid' : ''),
+      el('div', 'tag', icon(ship), el('b', tone(ship.hull), ship.id), orders(ship)),
+      line('Shield', ship.shield, 'var(--shield)'), line('Hull', ship.hull, hullColor(ship.hull)),
+      el('div', 'spot', el('span', '', ship.sector), attacked(ship) ? warning() : null))
+    node.title = title(ship) + ' · ' + doing(ship)
+    return node
+  }
+  const warning = () => {
+    const node = el('span', 'siren', drawing('M12 2 23 21H1zM11 9v6h2V9zM11 17v2h2v-2z'))
+    node.title = 'Under attack'
+    node.setAttribute('role', 'img')
+    node.setAttribute('aria-label', 'Under attack')
+    return node
+  }
+  // Switches the ships of the open entry between rows and cards.
+  function views() {
+    return el('div', 'seg views', [[false, 'List', 'M3 5h18v3H3zM3 10.500h18v3H3zM3 16h18v3H3z'], [true, 'Cards', 'M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z']].map(([on, name, d]) => {
+      const node = act('v' + name, el('button', '', drawing(d)), () => {
+        cards = on
+        keep(CARDS, on)
+      })
+      node.title = name
+      node.setAttribute('aria-label', name)
+      node.setAttribute('aria-pressed', cards === on)
+      return node
+    }))
+  }
+  const deck = list => el('div', 'tiles', list.map(shipCard))
   function siteRow({head, ships: crew}, reading) {
     const all = [head, ...crew], hurt = crew.filter(i => i.hull < LOW).length, small = (cls, text) => el('small', cls, text)
-    return el('button', 'item site ' + (all.some(attacked) ? 'bad' : tone(head.hull)), icon(head),
+    return el('button', 'item site ' + (all.some(attacked) ? 'raid' : tone(head.hull)), icon(head),
       el('span', 'name', title(head), all.some(attacked) ? small('bad', 'Under attack') : null, head.hull < LOW ? small(tone(head.hull), 'Hull ' + head.hull + '%') : null,
         hurt ? small('low', hurt === 1 ? '1 ship damaged' : hurt + ' ships damaged') : null, status(reading).map(([cls, text]) => small(cls, text))),
       el('span', 'side', el('span', 'gain', reading.profit.rate == null ? '' : rate(reading.profit.rate)), el('span', 'muted', head.sector + ' · ' + (crew.length ? ships(crew.length) : 'No ships'))))
@@ -198,57 +260,130 @@ function start() {
     path = new Set(path).add(leader.id)
     return groupsOf(below.get(leader.id) ?? []).flatMap(g => {
       const key = leader.id + '/' + g.number, open = !closed.has(key)
-      const head = act('g' + key, el('button', 'group', drawing('M8 4l8 8-8 8'),
-        el('span', '', el('strong', '', g.name), el('span', 'muted', g.job)), el('span', 'side', state(g.ships).textContent ? state(g.ships) : el('span', 'muted', '1 ship')), duo(g.ships)), () => {
-        if (!closed.delete(key)) closed.add(key)
-        try { localStorage.setItem(KEY, JSON.stringify([...closed])) } catch { /* Lasts until the page closes. */ }
-      })
+      const head = act('g' + key, el('button', 'group' + (g.ships.some(i => danger.has(i.id)) ? ' raid' : ''), drawing('M8 4l8 8-8 8'),
+        el('span', '', el('strong', '', g.name), el('span', 'muted', [ships(g.ships.length), g.job].filter(Boolean).join(' · '))), el('span', 'side', g.ships.some(i => i.hull < LOW || attacked(i)) ? state(g.ships) : null), duo(g.ships)), () => fold(key))
       head.setAttribute('aria-expanded', open)
-      return [head, ...(open ? [el('div', 'members', g.ships.flatMap(ship => [shipRow(ship), ...groups(ship, below, path)]))] : [])]
+      return [head, ...(open ? [el('div', 'members', cards ? [deck(g.ships), ...g.ships.flatMap(ship => groups(ship, below, path))] : g.ships.flatMap(ship => [shipRow(ship), ...groups(ship, below, path)]))] : [])]
     })
   }
+  // Adds a fleet to the pane or takes it out. The last one stays.
+  function toggle(id) {
+    if (!picks.has(id)) {
+      picks.add(id)
+      picked = added = id
+    } else if (picks.size > 1) {
+      picks.delete(id)
+      if (picked === id) picked = [...picks].at(-1)
+    }
+  }
+  // One of several open fleets, under a heading that folds it. A single ship needs no heading.
+  function part({head, ships: crew}, below) {
+    if (!crew.length) return el('section', 'part', shipRow(head))
+    const all = [head, ...crew], key = 'fleet/' + head.id, open = !closed.has(key)
+    const node = act('p' + head.id, el('button', 'group' + (all.some(attacked) ? ' raid' : ''), drawing('M8 4l8 8-8 8'),
+      el('span', '', el('strong', '', head.fleet || title(head)), el('span', 'muted', ships(all.length) + ' · ' + head.sector)),
+      el('span', 'side', all.some(i => i.hull < LOW || attacked(i)) ? state(all) : null), duo(all)), () => fold(key))
+    node.setAttribute('aria-expanded', open)
+    return el('section', 'part', node, open ? [shipRow(head), ...groups(head, below)] : [])
+  }
+  const fold = key => {
+    if (!closed.delete(key)) closed.add(key)
+    try { localStorage.setItem(KEY, JSON.stringify([...closed])) } catch { /* Lasts until the page closes. */ }
+  }
   function draw() {
-    const items = frame?.fleet?.items
-    $('main').hidden = !items?.length
-    $('notice').textContent = items?.length ? '' : failures ? 'GalNet News does not answer. Is X4 running?'
-      : !frame ? 'No game data. Start X4 and load a save.' : !frame.fleet ? 'Waiting for the first reading of your ships.' : 'You own no ships or stations yet.'
+    const items = frame?.fleet?.items ?? [], bases = place === '#stations'
+    const {below, sections: every} = arrange(items), mine = ([, list]) => (list[0].head.size === 'station') === bases
+    const sections = every.filter(mine), entries = sections.flatMap(([, list]) => list)
+    const alarm = every.filter(section => !mine(section)).some(([, list]) => list.some(e => [e.head, ...e.ships].some(attacked)))
+    document.title = 'GalNet News · ' + (bases ? 'Stations' : 'Fleet')
+    for (const link of document.querySelectorAll('nav a[href^="/fleet#"]')) {
+      if (link.hash === place) link.setAttribute('aria-current', 'page')
+      else link.removeAttribute('aria-current')
+      link.classList.toggle('alert', alarm && link.hash !== place)
+    }
+    $('main').hidden = !entries.length
+    $('notice').textContent = entries.length ? '' : failures ? 'GalNet News does not answer. Is X4 running?'
+      : !frame ? 'No game data. Start X4 and load a save.' : !frame.fleet ? 'Waiting for the first reading of your ships.' : bases ? 'You own no stations yet.' : 'You own no fleets or unassigned ships.'
     $('source').textContent = failures ? 'Offline' : frame ? 'Live' : 'Waiting'
     $('source').className = !failures && frame ? 'live' : ''
     $('time').textContent = frame ? clock(frame.time) : ''
-    if (!items?.length) return
+    if (!entries.length) return
     const focus = document.activeElement?.dataset?.key
-    const {below, sections} = arrange(items), entries = sections.flatMap(([, list]) => list)
-    const entry = entries.find(e => e.head.id === picked) ?? entries.find(e => e.head.size !== 'station' && e.ships.length) ?? entries[0]
+    danger = endangered(items)
+    const entry = entries.find(e => e.head.id === picked) ?? entries[0]
     if (entry.head.id !== picked) $('main').classList.remove('open')
-    $('list').replaceChildren(...sections.flatMap(([name, list]) => [el('h3', '', name), ...list.map(e => {
+    const several = many && !bases, crowd = several ? entries.filter(e => picks.has(e.head.id)) : []
+    if (!crowd.length) crowd.push(entry)
+    $('list').classList.toggle('many', several)
+    const chooser = () => {
+      const node = act('many', el('button', '', drawing('M3 6.500l2.500 2.500L10 4M3 16.500l2.500 2.500L10 14M13 7h8M13 17h8')), () => {
+        many = !many
+        picks.clear()
+        picks.add(entry.head.id)
+        picked = entry.head.id
+      })
+      node.title = 'Select several'
+      node.setAttribute('aria-label', node.title)
+      node.setAttribute('aria-pressed', many)
+      return node
+    }
+    $('list').replaceChildren(...sections.flatMap(([name, list], n) => [el('h3', '', name, n || bases ? null : chooser()), ...list.map(e => {
       const {head} = e, station = head.size === 'station', all = [head, ...e.ships], fleet = !station && e.ships.length
       const reading = station && sites?.stations[head.id]
-      const node = act('i' + head.id, reading ? siteRow(e, reading) : el('button', 'item ' + (all.some(attacked) ? 'bad' : tone(worst(all))), icon(head),
+      const node = act('i' + head.id, reading ? siteRow(e, reading) : el('button', 'item ' + (all.some(attacked) ? 'raid' : tone(worst(all))), icon(head),
         el('span', 'name', fleet && head.fleet ? el('small', '', head.fleet) : null, title(head)), orders(head),
         el('span', 'side', el('span', '', head.sector), station && !e.ships.length && !attacked(head) && head.hull >= LOW ? el('span', 'muted', 'No ships') : state(station && e.ships.length && !attacked(head) && head.hull >= LOW ? e.ships : all)),
         duo(station ? e.ships : all)), () => {
-        open(head.id)
+        if (several) toggle(head.id)
+        else open(head.id)
         $('main').classList.add('open')
       })
-      node.setAttribute('aria-pressed', e === entry)
+      node.setAttribute('aria-pressed', crowd.includes(e))
       return node
     })]))
-    const {head} = entry, station = head.size === 'station', counted = station ? entry.ships : [head, ...entry.ships]
+    const {head} = entry, station = head.size === 'station', group = crowd.length > 1, counted = station ? entry.ships : crowd.flatMap(e => [e.head, ...e.ships])
     const figure = (value, label) => el('div', '', el('strong', '', value), el('span', 'muted', label))
     const percent = (list, key) => { const v = average(list, key); return v == null ? '–' : v + '%' }
     const named = !station && entry.ships.length && head.fleet, reading = station && sites?.stations[head.id] || null
+    // On a narrow screen the open pane covers the list and its warnings.
+    const away = entries.some(e => !crowd.includes(e) && [e.head, ...e.ships].some(attacked))
     $('top').replaceChildren(
-      act('back', Object.assign(el('button', '', '‹ All property'), {id: 'back'}), () => $('main').classList.remove('open')),
-      el('h2', '', named ? head.fleet : title(head)),
-      el('p', 'muted', (named ? 'Led by ' + title(head) + ', ' : '') + head.sector),
+      act('back', Object.assign(el('button', away ? 'bad' : '', (bases ? '‹ All stations' : '‹ All ships') + (away ? ' · Under attack' : '')), {id: 'back'}), () => $('main').classList.remove('open')),
+      el('h2', '', group ? crowd.length + ' selected' : named ? head.fleet : title(head)),
+      el('p', 'muted', group ? crowd.map(e => e.head.fleet || e.head.id).join(', ') : (named ? 'Led by ' + title(head) + ', ' : '') + head.sector),
       reading ? page.summary(reading, entry.ships.length, frame.time - reading.time) : counted.length > 1 ? el('div', 'sum', figure(percent(counted, 'shield'), 'Average shield'), figure(percent(counted, 'hull'), 'Average hull'),
         figure(counted.filter(i => i.hull < 100).length + ' of ' + counted.length, 'Ships below full hull')) : '')
-    $('ships').replaceChildren(shipRow(head), ...groups(head, below),
+    if (crowd.some(e => e.ships.length) && (!station || tab === 'Ships')) $('top').querySelector('.sum')?.append(views())
+    $('ships').replaceChildren(...(group ? crowd.map(e => part(e, below)) : [shipRow(head), ...groups(head, below)]),
       ...(station && !entry.ships.length ? [el('p', 'empty', 'No ships are assigned to this station.')] : []),
       ...(frame.fleet.truncated ? [el('p', 'empty', 'You own more ships than one reading can hold. Some are missing.')] : []))
     drawTabs(entry, reading)
+    if (group && added) $('ships').children[crowd.findIndex(e => e.head.id === added)]?.scrollIntoView({block: 'nearest'})
+    added = null
     if (focus) document.querySelector('[data-key="' + CSS.escape(focus) + '"]')?.focus({preventScroll: true})
   }
+  const compact = on => {
+    document.documentElement.classList.toggle('compact', on)
+    $('dense').setAttribute('aria-pressed', on)
+    shown = ''
+  }
+  try { compact(localStorage.getItem(DENSE) === '1') } catch { /* Storage can be off. */ }
+  try { cards = localStorage.getItem(CARDS) !== '' } catch { /* Storage can be off. */ }
+  $('dense').addEventListener('click', () => {
+    const on = $('dense').getAttribute('aria-pressed') !== 'true'
+    compact(on)
+    keep(DENSE, on)
+    draw()
+  })
+  // Ships and stations are two views of this page, each with its own open entry.
+  const chosen = {}
+  addEventListener('hashchange', () => {
+    chosen[place] = picked
+    place = location.hash === '#stations' ? '#stations' : '#ships'
+    open(chosen[place] ?? null)
+    $('main').classList.remove('open')
+    draw()
+  })
   // A redraw between press and release would swallow the tap.
   addEventListener('pointerdown', () => { held = true })
   for (const name of ['pointerup', 'pointercancel']) addEventListener(name, () => { held = false })
@@ -262,13 +397,6 @@ function start() {
         failures = 0
         // A station is read every 15 seconds, so asking less often loses nothing.
         if (!sites || polls++ % 3 === 0) sites = await fetch('/fleet/stations', {cache: 'no-store', signal: AbortSignal.timeout(8000)}).then(reply => reply.json()).catch(() => sites)
-        // A new attack opens its fleet. Another choice during the fight stays.
-        const [raid] = raids(frame?.fleet?.items ?? [], known).fresh
-        if (raid && raid.head.id !== picked) {
-          open(raid.head.id)
-          if (raid.head.size === 'station') tab = 'Ships'
-        }
-        if (raid) $('main').classList.add('open')
       } catch {
         failures++
       }
