@@ -344,7 +344,6 @@ function start() {
     const last = entries.find(e => e.head.id === picked), entry = crowd.includes(last) ? last : crowd[0] ?? last ?? entries[0]
     if (!crowd.length) crowd.push(entry)
     if (entry.head.id !== picked) $('main').classList.remove('open')
-    $('list').classList.toggle('many', several)
     const button = (key, name, path, on, click) => {
       const node = act(key, el('button', '', drawing(path)), click)
       node.title = name
