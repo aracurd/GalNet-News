@@ -70,9 +70,9 @@ export function arrange(items) {
 /** Defence platforms by their English default name. Stands in until the game has told the kind of each station. */
 export const fortresses = items => new Set(items.filter(i => i.size === 'station' && /defen[cs]e platform/i.test(i.name)).map(i => i.id))
 
-/** Stations without the defence platforms, except those under attack. Platforms stay when there is nothing else to show. */
-export function civil(entries, platforms) {
-  const kept = entries.filter(e => !platforms.has(e.head.id) || [e.head, ...e.ships].some(attacked))
+/** Entries without the unwanted stations, except those under attack. They stay when there is nothing else to show. */
+export function civil(entries, unwanted) {
+  const kept = entries.filter(e => !unwanted.has(e.head.id) || [e.head, ...e.ships].some(attacked))
   return kept.length ? kept : entries
 }
 
@@ -162,9 +162,9 @@ function start() {
   Promise.all([fetch('/orders.json').then(answer => answer.json()), picture.decode()])
     .then(([index]) => { art = {...index, width: picture.naturalWidth}; draw() }, () => { /* Without the game's artwork the words stay. */ })
   const KEY = 'galnet.fleet.closed'
-  const DENSE = 'galnet.fleet.compact', CARDS = 'galnet.fleet.cards', CIVIL = 'galnet.fleet.civil', KINDS = 'galnet.fleet.kinds', PICKS = 'galnet.fleet.picks'
+  const DENSE = 'galnet.fleet.compact', CARDS = 'galnet.fleet.cards', CIVIL = 'galnet.fleet.civil', MOBILE = 'galnet.fleet.mobile', KINDS = 'galnet.fleet.kinds', PICKS = 'galnet.fleet.picks'
   const keep = (key, on) => { try { localStorage.setItem(key, on ? '1' : '') } catch { /* Lasts until the page closes. */ } }
-  let cards = true, filtered = true, kinds = null, mapped = false, place = location.hash === '#stations' ? '#stations' : '#ships'
+  let cards = true, filtered = true, mobile = true, kinds = null, mapped = false, place = location.hash === '#stations' ? '#stations' : '#ships'
   let closed = new Set(), danger = new Set(), picked = null, frame = null, sites = null, held = false, failures = 0, polls = 0
   let many = false, added = null  // Several fleets share the pane; `added` is scrolled into view once.
   const picks = new Set()
@@ -257,8 +257,8 @@ function start() {
     $('body').replaceChildren(...result.nodes)
     result.connect?.()
   }
-  function drawTabs(entry, reading) {
-    const site = entry.head.size === 'station', b = reading && building(reading)
+  function drawTabs(entry, reading, site) {
+    const b = reading && building(reading)
     $('tabs').hidden = !site
     $('body').hidden = !site || tab === 'Ships'
     $('ships').hidden = site && tab !== 'Ships'
@@ -292,6 +292,8 @@ function start() {
   }
   // Adds a fleet to the pane or takes it out. The last one stays.
   function toggle(id) {
+    tab = TABS[0]
+    view = {}
     if (!picks.has(id)) {
       picks.add(id)
       picked = added = id
@@ -303,10 +305,10 @@ function start() {
   // One of several open fleets, under a heading that folds it. A single ship needs no heading.
   function part({head, ships: crew}, below) {
     if (!crew.length) return el('section', 'part', shipRow(head))
-    const all = [head, ...crew], key = 'fleet/' + head.id, open = !closed.has(key)
+    const all = [head, ...crew], fit = head.size === 'station' && !attacked(head) && head.hull >= LOW ? crew : all, key = 'fleet/' + head.id, open = !closed.has(key)
     const node = act('p' + head.id, el('button', 'group' + (all.some(attacked) ? ' raid' : ''), drawing('M8 4l8 8-8 8'),
-      el('span', '', el('strong', '', head.fleet || title(head)), el('span', 'muted', ships(all.length) + ' · ' + head.sector)),
-      el('span', 'side', all.some(i => i.hull < LOW || attacked(i)) ? state(all) : null), duo(all)), () => fold(key))
+      el('span', '', el('strong', '', head.fleet || title(head)), el('span', 'muted', ships(head.size === 'station' ? crew.length : all.length) + ' · ' + head.sector)),
+      el('span', 'side', all.some(i => i.hull < LOW || attacked(i)) ? state(fit) : null), duo(fit)), () => fold(key))
     node.setAttribute('aria-expanded', open)
     return el('section', 'part', node, open ? [shipRow(head), ...groups(head, below)] : [])
   }
@@ -317,8 +319,11 @@ function start() {
   function draw() {
     const items = frame?.fleet?.items ?? [], bases = place === '#stations'
     const platforms = kinds ? new Set([...kinds].filter(([, s]) => s.kind === 'defence').map(([id]) => id)) : fortresses(items)
-    const {below, sections: every} = arrange(items), mine = ([, list]) => (list[0].head.size === 'station') === bases
-    const sections = every.filter(mine).map(([name, list]) => [name, bases && filtered ? civil(list, platforms) : list]), entries = sections.flatMap(([, list]) => list)
+    const {below, sections: every} = arrange(items), mine = ([, list]) => !bases || list[0].head.size === 'station'
+    // Both pages can leave out the defence platforms, the Fleet page also all stations.
+    const owned = every.filter(mine).flatMap(([, list]) => list), bare = !bases && mobile, hiding = bare || filtered
+    const entries = hiding ? civil(owned, bare ? new Set(items.filter(i => i.size === 'station').map(i => i.id)) : platforms) : owned
+    const sections = every.map(([name, list]) => [name, list.filter(e => entries.includes(e))]).filter(([, list]) => list.length)
     const alarm = every.filter(section => !mine(section)).some(([, list]) => list.some(e => [e.head, ...e.ships].some(attacked)))
     document.title = 'GalNet News · ' + (bases ? 'Stations' : 'Fleet')
     for (const link of document.querySelectorAll('nav a[href^="/fleet#"]')) {
@@ -328,7 +333,7 @@ function start() {
     }
     $('main').hidden = !entries.length
     $('notice').textContent = entries.length ? '' : failures ? 'GalNet News does not answer. Is X4 running?'
-      : !frame ? 'No game data. Start X4 and load a save.' : !frame.fleet ? 'Waiting for the first reading of your ships.' : bases ? 'You own no stations yet.' : 'You own no fleets or unassigned ships.'
+      : !frame ? 'No game data. Start X4 and load a save.' : !frame.fleet ? 'Waiting for the first reading of your ships.' : bases ? 'You own no stations yet.' : 'You own no ships or stations yet.'
     $('source').textContent = failures ? 'Offline' : frame ? 'Live' : 'Waiting'
     $('source').className = !failures && frame ? 'live' : ''
     $('time').textContent = frame ? clock(frame.time) : ''
@@ -340,32 +345,28 @@ function start() {
     if (!crowd.length) crowd.push(entry)
     if (entry.head.id !== picked) $('main').classList.remove('open')
     $('list').classList.toggle('many', several)
-    const chooser = () => {
-      const node = act('many', el('button', '', drawing('M3 6.500l2.500 2.500L10 4M3 16.500l2.500 2.500L10 14M13 7h8M13 17h8')), () => {
-        many = !many
-        picks.clear()
-        picks.add(entry.head.id)
-        picked = entry.head.id
-        remember()
-      })
-      node.title = 'Select several'
-      node.setAttribute('aria-label', node.title)
-      node.setAttribute('aria-pressed', many)
+    const button = (key, name, path, on, click) => {
+      const node = act(key, el('button', '', drawing(path)), click)
+      node.title = name
+      node.setAttribute('aria-label', name)
+      node.setAttribute('aria-pressed', on)
       return node
     }
-    const owned = bases ? every.find(mine)[1] : [], hidden = owned.length - entries.length
-    const filter = () => {
-      const node = act('civil', el('button', '', drawing('M12 3l7 2.500v6c0 4.500-3 7.500-7 9.500-4-2-7-5-7-9.500v-6zM3 3l18 18')), () => {
-        filtered = !filtered
-        keep(CIVIL, filtered)
-      })
-      node.title = 'Hide defence platforms'
-      node.setAttribute('aria-label', node.title)
-      node.setAttribute('aria-pressed', filtered)
-      const note = !filtered ? '' : hidden === 1 ? '1 platform hidden' : hidden ? hidden + ' platforms hidden' : kinds ? '' : 'Station types load once the game runs'
-      return el('span', 'filter', note && el('small', '', note), node)
+    const buttons = () => {
+      const hidden = owned.length - entries.length, sited = owned.some(e => e.head.size === 'station')
+      const note = !hiding ? '' : hidden ? hidden + (bare ? ' station' : ' platform') + (hidden === 1 ? '' : 's') + ' hidden' : kinds || bare || !sited ? '' : 'Station types load once the game runs'
+      return el('span', 'filter', note && el('small', '', note),
+        sited && !bare ? button('civil', 'Hide defence platforms', 'M12 3l7 2.500v6c0 4.500-3 7.500-7 9.500-4-2-7-5-7-9.500v-6zM3 3l18 18', filtered, () => keep(CIVIL, filtered = !filtered)) : null,
+        sited && !bases ? button('mobile', 'Hide stations', 'M12 2l9 5v10l-9 5-9-5V7zM3 3l18 18', mobile, () => keep(MOBILE, mobile = !mobile)) : null,
+        bases ? null : button('many', 'Select several', 'M3 6.500l2.500 2.500L10 4M3 16.500l2.500 2.500L10 14M13 7h8M13 17h8', many, () => {
+          many = !many
+          picks.clear()
+          picks.add(entry.head.id)
+          picked = entry.head.id
+          remember()
+        }))
     }
-    $('list').replaceChildren(...sections.flatMap(([name, list], n) => [el('h3', '', name, n ? null : bases ? filter() : chooser()), ...list.map(e => {
+    $('list').replaceChildren(...sections.flatMap(([name, list], n) => [el('h3', '', name, n ? null : buttons()), ...list.map(e => {
       const {head} = e, station = head.size === 'station', all = [head, ...e.ships], fleet = !station && e.ships.length
       const reading = station && sites?.stations[head.id]
       const node = act('i' + head.id, reading ? siteRow(e, reading) : el('button', 'item ' + (all.some(attacked) ? 'raid' : tone(worst(all))), icon(head),
@@ -384,14 +385,14 @@ function start() {
       node.setAttribute('aria-pressed', crowd.includes(e))
       return node
     })]))
-    const {head} = entry, station = head.size === 'station', group = crowd.length > 1, counted = station ? entry.ships : crowd.flatMap(e => [e.head, ...e.ships])
+    const {head} = entry, group = crowd.length > 1, station = !group && head.size === 'station', counted = crowd.flatMap(e => e.head.size === 'station' ? e.ships : [e.head, ...e.ships])
     const figure = (value, label) => el('div', '', el('strong', '', value), el('span', 'muted', label))
     const percent = (list, key) => { const v = average(list, key); return v == null ? '–' : v + '%' }
     const named = !station && entry.ships.length && head.fleet, reading = station && sites?.stations[head.id] || null
     // On a narrow screen the open pane covers the list and its warnings.
     const away = entries.some(e => !crowd.includes(e) && [e.head, ...e.ships].some(attacked))
     $('top').replaceChildren(
-      act('back', Object.assign(el('button', away ? 'bad' : '', (bases ? '‹ All stations' : '‹ All ships') + (away ? ' · Under attack' : '')), {id: 'back'}), () => $('main').classList.remove('open')),
+      act('back', Object.assign(el('button', away ? 'bad' : '', (bases ? '‹ All stations' : '‹ Fleet') + (away ? ' · Under attack' : '')), {id: 'back'}), () => $('main').classList.remove('open')),
       el('h2', '', group ? crowd.length + ' selected' : named ? head.fleet : title(head)),
       el('p', 'muted', group ? crowd.map(e => e.head.fleet || e.head.id).join(', ') : (named ? 'Led by ' + title(head) + ', ' : '') + head.sector),
       reading ? page.summary(reading, entry.ships.length, frame.time - reading.time) : counted.length > 1 ? el('div', 'sum', figure(percent(counted, 'shield'), 'Average shield'), figure(percent(counted, 'hull'), 'Average hull'),
@@ -400,7 +401,7 @@ function start() {
     $('ships').replaceChildren(...(group ? crowd.map(e => part(e, below)) : [shipRow(head), ...groups(head, below)]),
       ...(station && !entry.ships.length ? [el('p', 'empty', 'No ships are assigned to this station.')] : []),
       ...(frame.fleet.truncated ? [el('p', 'empty', 'You own more ships than one reading can hold. Some are missing.')] : []))
-    drawTabs(entry, reading)
+    drawTabs(entry, reading, station)
     if (group && added) $('ships').children[crowd.findIndex(e => e.head.id === added)]?.scrollIntoView({block: 'nearest'})
     added = null
     if (focus) document.querySelector('[data-key="' + CSS.escape(focus) + '"]')?.focus({preventScroll: true})
@@ -414,6 +415,7 @@ function start() {
   try { cards = localStorage.getItem(CARDS) !== '' } catch { /* Storage can be off. */ }
   try {
     filtered = localStorage.getItem(CIVIL) !== ''
+    mobile = localStorage.getItem(MOBILE) !== ''
     const known = JSON.parse(localStorage.getItem(KINDS))
     if (known) kinds = new Map(known)
   } catch { /* Storage can be off. */ }
@@ -423,7 +425,7 @@ function start() {
     keep(DENSE, on)
     draw()
   })
-  // Ships and stations are two views of this page, each with its own open entry.
+  // Fleet and Stations are two views of this page, each with its own open entry.
   const chosen = {}
   try {
     const saved = remembered(localStorage.getItem(PICKS))
@@ -452,7 +454,7 @@ function start() {
         failures = 0
         // The map knows what kind of station each one is. That answer is large and rarely changes.
         // After a save loads it lists no stations until the game has run for a while. Until then the last known kinds stay.
-        if (mapped ? place === '#stations' && polls % 30 === 0 : polls % 3 === 0) {
+        if (mapped ? (place === '#stations' || !mobile) && polls % 30 === 0 : polls % 3 === 0) {
           const map = await fetch('/map/live', {cache: 'no-store', signal: AbortSignal.timeout(8000)}).then(reply => reply.json()).catch(() => null)
           if (map?.stations?.length) {
             mapped = true
