@@ -67,6 +67,7 @@ test('hides defence platforms unless they are attacked', () => {
   assert.equal(ids(entry('MINE'), entry('FORT'), entry('WALL', {hit: 2})), 'MINE,WALL')
   assert.equal(ids(entry('MINE'), entry('FORT', {}, item('SHIP', {hit: 2}))), 'MINE,FORT')
   assert.equal(ids(entry('FORT')), 'FORT')
+  assert.equal(ids(entry('FORT'), entry('WALL'), {head: item('LEAD'), ships: []}), 'LEAD')
 })
 
 test('reads the stored selection and ignores a broken one', () => {
