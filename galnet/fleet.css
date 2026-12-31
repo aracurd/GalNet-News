@@ -54,10 +54,6 @@ h3 button{display:grid;place-items:center;min-width:2.9rem;min-height:2.6rem;bor
 .filter{display:flex;align-items:center;gap:.8rem}
 #dense svg,h3 svg{width:1.4rem;fill:none;stroke:currentColor;stroke-width:2.2}
 h3 button[aria-pressed=true]{background:var(--picked);border-color:var(--gold);color:#fff}
-.many .item{position:relative;padding-left:calc(var(--pad) + 2rem)}
-.many .item::before{content:"";position:absolute;left:var(--pad);top:calc(50% - .6rem);width:1.2rem;height:1.2rem;border:2px solid var(--muted)}
-.many .item[aria-pressed=true]::before{background:var(--gold);border-color:var(--gold)}
-.many .item[aria-pressed=true]::after{content:"";position:absolute;left:calc(var(--pad) + .42rem);top:calc(50% - .42rem);width:.38rem;height:.7rem;border:solid var(--bg);border-width:0 2px 2px 0;transform:rotate(45deg)}
 .part{border-bottom:2px solid var(--edge)}
 .part>.group:first-child{position:sticky;z-index:1;top:0;width:100%;min-height:3.4rem;margin:0;background:#152033}
 .part>.group.raid:first-child{background:#3a1519}
